@@ -214,12 +214,40 @@ step :: proc(cpu: ^Cpu) -> int{
                             return 24 
                             
         case 0xC9:          cpu.r.pc = pop16(cpu)
-                            return 16                            
+                            return 16     
+                            
+        case 0xC0, 0xC8, 
+             0xD0, 0xD8:    if check_cond(cpu, cc){
+                                cpu.r.pc = pop16(cpu)
+                                return 20
+                            }else{ 
+                                return 8
+                            }
+
+        case 0xC4, 0xCC, 
+             0xD4, 0xDC:    target := fetch16(cpu)
+                            if check_cond(cpu, cc){
+                                push16(cpu, cpu.r.pc)
+                                cpu.r.pc = target
+                                return 24
+                            }else{ 
+                                return 12
+                            }
+
+        case 0xC7, 0xCF, 
+             0xD7, 0xDF, 
+             0xE7, 0xEF, 
+             0xF7, 0xFF:    push16(cpu, cpu.r.pc)
+                            cpu.r.pc = u16(op_code & 0x38)
+                            return 16
+
         case:               fmt.panicf("unimplemented opcode %02X at %04X", op_code, pc)
     }
 }
 
-//C1, D1, E1, F1
+// 	            NZ	Z	NC	C	 If true	    If false
+// RET cc	    C0	C8	D0	D8	 20 cycles	    8 cycles
+// CALL cc, a16	C4	CC	D4	DC	 24 cycles	    12 cycles
 get_r8 :: proc(cpu: ^Cpu, idx: u8) -> u8{
     switch idx{
         case 0: return cpu.r.b
