@@ -1,0 +1,27 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Flags · Game Boy in Odin</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<div class="kicker">Reference</div><h1>Flags</h1>
+<p class="lede">What each instruction does to F. Sources: <a href="https://gbdev.io/pandocs/CPU_Registers_and_Flags.html">Pan Docs: CPU Registers and Flags</a> and the <a href="https://gbdev.io/gb-opcodes/optables/">opcode table</a>.</p>
+<h2>By instruction</h2>
+<table>
+<tr><th>Instruction</th><th>Z</th><th>N</th><th>H</th><th>C</th></tr>
+<tr><td>ADD A, x</td><td>result is 0</td><td>0</td><td>low nibbles add to more than F</td><td>sum is more than FF</td></tr>
+<tr><td>SUB A, x</td><td>result is 0</td><td>1</td><td>low nibble of A is less than x's</td><td>A is less than x</td></tr>
+<tr><td>CP A, x</td><td colspan="4">Same as SUB, but A keeps its value</td></tr>
+<tr><td>ADC A, x</td><td>result is 0</td><td>0</td><td>as ADD, with the old C added in</td><td>as ADD, with the old C added in</td></tr>
+<tr><td>SBC A, x</td><td>result is 0</td><td>1</td><td>as SUB, with the old C added to x</td><td>as SUB, with the old C added to x</td></tr>
+<tr><td>AND A, x</td><td>result is 0</td><td>0</td><td><strong>1</strong></td><td>0</td></tr>
+<tr><td>OR A, x · XOR A, x</td><td>result is 0</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>INC r8</td><td>result is 0</td><td>0</td><td>low nibble was F</td><td>unchanged</td></tr>
+<tr><td>DEC r8</td><td>result is 0</td><td>1</td><td>low nibble was 0</td><td>unchanged</td></tr>
+<tr><td>INC r16 · DEC r16</td><td colspan="4">Unchanged</td></tr>
+<tr><td>POP AF</td><td colspan="4">Loaded from the stack</td></tr>
+<tr><td>LD (8-bit), LD r16, n16, LDH, PUSH, POP (except AF), JP, JR, CALL, RET, RST, NOP, HALT</td><td colspan="4">Unchanged</td></tr>
+</table>
+<h2>F as a byte</h2>
+<table>
+<tr><th>Flag</th><th>Z</th><th>N</th><th>H</th><th>C</th></tr>
+<tr><td>Bit</td><td>7</td><td>6</td><td>5</td><td>4</td></tr>
+<tr><td>Value</td><td><code>80</code></td><td><code>40</code></td><td><code>20</code></td><td><code>10</code></td></tr>
+</table>
+<p class="sidenote">Add the values to read F: <code>B0</code> = <code>80 + 20 + 10</code> = Z, H and C.</p>
+</main></body></html>

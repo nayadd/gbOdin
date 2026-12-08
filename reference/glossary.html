@@ -1,0 +1,39 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Glossary · Game Boy in Odin</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<div class="kicker">Reference</div><h1>Glossary</h1>
+<p class="lede">The terms every lesson uses. Definitions follow <a href="https://gbdev.io/pandocs/">Pan Docs</a>.</p>
+<table>
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>DMG</td><td>The original Game Boy (1989). Our target hardware.</td></tr>
+<tr><td>SM83</td><td>The Game Boy's CPU core. It is Z80-like but not a Z80. Sometimes called "GBZ80" or "LR35902" (the name of the SoC).</td></tr>
+<tr><td>Register</td><td>A tiny storage slot inside the CPU. SM83 has eight 8-bit ones (A F B C D E H L) and two 16-bit ones (SP, PC).</td></tr>
+<tr><td>Register pair</td><td>Two 8-bit registers read as one 16-bit value: AF, BC, DE, HL. The first letter is the high byte.</td></tr>
+<tr><td>A (accumulator)</td><td>The register most arithmetic reads from and writes to.</td></tr>
+<tr><td>F (flags)</td><td>Holds the result flags Z N H C in bits 7–4. Bits 3–0 always read as 0.</td></tr>
+<tr><td>Z / N / H / C</td><td>Zero, Subtract, Half-carry (carry out of bit 3), Carry (out of bit 7).</td></tr>
+<tr><td>PC</td><td>Program counter: the address of the next byte to fetch.</td></tr>
+<tr><td>SP</td><td>Stack pointer: the address of the top of the stack. The stack grows downward.</td></tr>
+<tr><td>Opcode</td><td>The byte that says which instruction to run. Some instructions are followed by 1–2 operand bytes.</td></tr>
+<tr><td>Little-endian</td><td>A 16-bit value is stored in memory as its low byte first, then its high byte.</td></tr>
+<tr><td>Bus</td><td>The component that maps a 16-bit address to the right piece of memory or hardware.</td></tr>
+<tr><td>Memory-mapped I/O</td><td>Hardware (LCD, joypad, timer) controlled by reading and writing ordinary addresses, <code>FF00–FF7F</code>.</td></tr>
+<tr><td>Echo RAM</td><td><code>E000–FDFF</code>, a mirror of WRAM.</td></tr>
+<tr><td>Fetch–decode–execute</td><td>The CPU loop: read the opcode at PC, work out what it is, run it.</td></tr>
+<tr><td>Immediate (n8, n16, a16)</td><td>Operand bytes that follow the opcode in memory. n16 and a16 are little-endian.</td></tr>
+<tr><td>T-cycle / M-cycle</td><td>One clock tick at 4.19 MHz / 4 T-cycles, the time one memory access takes.</td></tr>
+<tr><td>r8</td><td>The 3-bit operand index used inside opcodes: B C D E H L [HL] A, numbered 0–7. See <a href="opcode-decoding.html">opcode decoding</a>.</td></tr>
+<tr><td>[HL]</td><td>The byte in memory at the address held in HL. Brackets always mean memory access.</td></tr>
+<tr><td>HALT</td><td>Opcode <code>76</code>. Pauses the CPU until an interrupt.</td></tr>
+<tr><td>ALU</td><td>Arithmetic logic unit: the part of the CPU that adds, subtracts, compares and does bitwise operations.</td></tr>
+<tr><td>Nibble</td><td>Half a byte: 4 bits, or one hex digit.</td></tr>
+<tr><td>Borrow</td><td>The subtraction version of a carry. On the SM83, a borrow sets C (or H, for the low nibble).</td></tr>
+<tr><td>e8</td><td>A signed offset byte, −128 to 127, used by relative jumps. It's added to PC after the whole instruction has been fetched.</td></tr>
+<tr><td>Condition (cc)</td><td>NZ, Z, NC or C: the flag test that decides whether a jump happens. The condition C is the carry flag, not the register.</td></tr>
+<tr><td>Sign extension</td><td>Widening a signed number so it keeps its value: <code>FE</code> (−2) becomes <code>FFFE</code>.</td></tr>
+<tr><td>[HL+] · [HL-]</td><td>Use HL as the address, then add or subtract 1. Also written [HLI] and [HLD].</td></tr>
+<tr><td>LDH</td><td>"Load high": moves A to or from <code>FF00–FFFF</code>, where the hardware registers and HRAM are.</td></tr>
+<tr><td>PUSH · POP</td><td>PUSH moves SP down by 2 and writes a 16-bit value there. POP reads it back and moves SP up by 2.</td></tr>
+<tr><td>Return address</td><td>The address of the instruction after a CALL. CALL pushes it, and RET pops it into PC.</td></tr>
+<tr><td>RST</td><td>"Restart": a one-byte CALL to one of eight fixed addresses, <code>00</code> to <code>38</code>.</td></tr>
+</table>
+<p class="sidenote">Grows with every lesson.</p>
+</main></body></html>

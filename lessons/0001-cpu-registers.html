@@ -1,0 +1,86 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Lesson 1 · CPU registers in Odin</title>
+<link rel="stylesheet" href="../assets/style.css"><script src="../assets/quiz.js"></script></head><body><main>
+<div class="kicker">Lesson 1 · Milestone: Tetris</div>
+<h1>The SM83's registers, as an Odin struct</h1>
+<p class="lede">Every instruction the Game Boy runs reads or writes a handful of tiny slots inside the CPU. Model them first and everything else builds on them. About 20 minutes.</p>
+
+<h2>What's inside the CPU</h2>
+<p>The <a href="../reference/glossary.html">SM83</a> has eight 8-bit registers and two 16-bit ones (<a href="https://gbdev.io/pandocs/CPU_Registers_and_Flags.html">Pan Docs: CPU Registers and Flags</a>):</p>
+<table>
+<tr><th>16-bit</th><th>High byte</th><th>Low byte</th><th>Job</th></tr>
+<tr><td>AF</td><td>A</td><td>F</td><td>Accumulator and flags</td></tr>
+<tr><td>BC</td><td>B</td><td>C</td><td>General purpose</td></tr>
+<tr><td>DE</td><td>D</td><td>E</td><td>General purpose</td></tr>
+<tr><td>HL</td><td>H</td><td>L</td><td>General purpose, often a memory pointer</td></tr>
+<tr><td>SP</td><td colspan="2">16-bit only</td><td>Stack pointer</td></tr>
+<tr><td>PC</td><td colspan="2">16-bit only</td><td>Program counter</td></tr>
+</table>
+<p>Instructions use the registers both ways. <code>LD B, 5</code> writes one byte; <code>LD BC, 0x1234</code> writes both halves at once. Afterwards <code>B</code> holds the <em>high</em> byte (<code>0x12</code>) and <code>C</code> the low one.</p>
+
+<h3>The F register</h3>
+<p>Only the top four bits of F mean anything. The bottom four always read as zero, even if a game writes ones there (with <code>POP AF</code>, say).</p>
+<div class="bits"><div>Z</div><div>N</div><div>H</div><div>C</div><div class="z">0</div><div class="z">0</div><div class="z">0</div><div class="z">0</div></div>
+<p class="sidenote">Bit 7 → bit 0. Z = result was zero, N = last operation was a subtraction, H = carry out of bit 3, C = carry out of bit 7.</p>
+
+<div class="callout"><strong>Ruby → Odin.</strong> In Ruby, <code>255 + 1</code> is <code>256</code> because Integer just grows. In Odin, a <code>u8</code> holding <code>255</code> plus <code>1</code> wraps to <code>0</code>, the same way the hardware does. That's a feature here: the wrapping types do much of the emulation for you. Detecting <em>that</em> it wrapped (the C flag) is on you, and comes in a later lesson.</div>
+
+<h2>Check yourself</h2>
+<div data-quiz="regs"></div>
+<script>
+window.QUIZZES={regs:[
+ {q:"After <code>set_bc(0x1234)</code>, what does <code>B</code> hold?",options:["<code>0x12</code>","<code>0x34</code>","<code>0x21</code>","<code>0x43</code>"],answer:0,why:"B is the high byte of BC, the same pattern as A in AF."},
+ {q:"A game writes <code>0xFFFF</code> to AF. What does reading AF give back?",options:["<code>0xFFFF</code>","<code>0x0FFF</code>","<code>0xFFF0</code>","<code>0xFF00</code>"],answer:2,why:"The low nibble of F is hard-wired to zero, so you mask it with <code>&amp; 0xF0</code>."},
+ {q:"Which bit of F is the Carry flag?",options:["bit 7","bit 0","bit 5","bit 4"],answer:3,why:"Z N H C sit in bits 7, 6, 5, 4."},
+ {q:"In Odin, <code>a: u8 = 0xFF; a += 1</code> leaves <code>a</code> as…",options:["256","0","255","-1"],answer:1,why:"Unsigned integers wrap on overflow. Ruby would give 256."}
+]};
+</script>
+
+<h2>Your task</h2>
+<div class="task">
+<h3>Write <code>cpu.odin</code> (package <code>gb</code>)</h3>
+<ol>
+<li>A <code>Registers</code> struct with fields <code>a f b c d e h l: u8</code> and <code>sp pc: u16</code>.</li>
+<li>Procs <code>get_bc / set_bc</code>, <code>get_de / set_de</code>, <code>get_hl / set_hl</code>, <code>get_af / set_af</code>. Each takes <code>r: ^Registers</code>. <code>set_af</code> must keep F's low nibble at zero.</li>
+<li>A <code>Flag</code> enum (<code>Z, N, H, C</code>) plus <code>get_flag(r, flag) -> bool</code> and <code>set_flag(r, flag, on: bool)</code>.</li>
+</ol>
+<p class="sidenote">Hint: build a pair with <code>u16(hi) &lt;&lt; 8 | u16(lo)</code> and split it with <code>u8(v &gt;&gt; 8)</code> and <code>u8(v)</code>. Odin conversions truncate, so <code>u8(v)</code> keeps the low byte. Bonus: rewrite the flags with Odin's <a href="https://odin-lang.org/docs/overview/#bit-fields"><code>bit_field</code></a> and decide whether you like it better.</p>
+</div>
+<p>Then save this as <code>cpu_test.odin</code> next to it and run <code>odin test .</code>. When every test passes, you're done:</p>
+<pre><code>package gb
+import "core:testing"
+
+@(test)
+pairs :: proc(t: ^testing.T) {
+	r: Registers
+	set_bc(&amp;r, 0x1234)
+	testing.expect_value(t, r.b, 0x12)
+	testing.expect_value(t, r.c, 0x34)
+	set_hl(&amp;r, 0xBEEF)
+	testing.expect_value(t, get_hl(&amp;r), 0xBEEF)
+}
+
+@(test)
+af_masks_low_nibble :: proc(t: ^testing.T) {
+	r: Registers
+	set_af(&amp;r, 0xFFFF)
+	testing.expect_value(t, get_af(&amp;r), 0xFFF0)
+}
+
+@(test)
+flags :: proc(t: ^testing.T) {
+	r: Registers
+	set_flag(&amp;r, .C, true)
+	testing.expect_value(t, r.f, 0x10)
+	set_flag(&amp;r, .Z, true)
+	testing.expect_value(t, r.f, 0x90)
+	set_flag(&amp;r, .C, false)
+	testing.expect(t, get_flag(&amp;r, .Z) &amp;&amp; !get_flag(&amp;r, .C))
+}</code></pre>
+
+<h2>Read next</h2>
+<p><strong>Primary source:</strong> <a href="https://gbdev.io/pandocs/CPU_Registers_and_Flags.html">Pan Docs: CPU Registers and Flags</a>. It's short; read all of it.</p>
+
+<div class="callout ask"><strong>Stuck or curious?</strong> Ask me anything: why the pairs exist, how <code>bit_field</code> works, or paste your code for a review. When you're done, tell me how it went and we'll move on to the memory bus.</div>
+
+<nav class="course"><span>← Start</span><a href="../reference/glossary.html">Glossary</a><a href="0002-memory-bus.html">Lesson 2: the memory bus →</a></nav>
+</main></body></html>

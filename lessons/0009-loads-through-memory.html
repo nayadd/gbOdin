@@ -1,0 +1,207 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lesson 9 · Loads through memory</title>
+<link rel="stylesheet" href="../assets/style.css"><script src="../assets/quiz.js"></script><script src="../assets/address-drill.js"></script></head><body><main>
+<div class="kicker">Lesson 9 · Milestone: Tetris</div>
+<h1>Between A and memory</h1>
+<p class="lede">Games spend a lot of time copying: graphics into video memory, button presses out of the hardware. Today's loads do that, and they all go through A. 16 new opcodes, about 25 minutes.</p>
+
+<h2>Copying a block</h2>
+<pre><code>loop: LD A, [HL+]    read a byte, then move HL forward
+      LD [DE], A     write it
+      INC DE
+      DEC B
+      JR NZ, loop</code></pre>
+<p>Brackets mean memory, as always. The <code>+</code> is new: use HL as the address, <em>then</em> add 1 to it. It saves a separate <code>INC HL</code>. Ruby has no direct equivalent, but it's C's <code>*p++</code>.</p>
+
+<h2>Loads through a pair</h2>
+<table>
+<tr><th>Bits</th><th>Instruction</th><th>Cycles</th></tr>
+<tr><td><code>00 rr 0001</code></td><td>LD r16, n16 (you worked these out)</td><td>12</td></tr>
+<tr><td><code>00 rr 0010</code></td><td>LD [r16mem], A</td><td>8</td></tr>
+<tr><td><code>00 rr 1010</code></td><td>LD A, [r16mem]</td><td>8</td></tr>
+</table>
+<p><strong>The trap:</strong> <code>rr</code> is in the same two bits, but for the last two rows it means something different (<a href="https://gbdev.io/pandocs/CPU_Instruction_Set.html">Pan Docs: CPU Instruction Set</a>):</p>
+<table>
+<tr><th>rr</th><th>0</th><th>1</th><th>2</th><th>3</th></tr>
+<tr><td>r16</td><td>BC</td><td>DE</td><td>HL</td><td>SP</td></tr>
+<tr><td>r16mem</td><td>[BC]</td><td>[DE]</td><td>[HL+]</td><td>[HL-]</td></tr>
+</table>
+<p>So <code>get_r16</code> is right for the first row only. With index 3 it would hand you SP.</p>
+
+<h2>Loads with an address in the program</h2>
+<table>
+<tr><th>Write A</th><th>Read into A</th><th>Address</th><th>Cycles</th></tr>
+<tr><td><code>EA</code> LD [a16], A</td><td><code>FA</code> LD A, [a16]</td><td>the next two bytes</td><td>16</td></tr>
+<tr><td><code>E0</code> LDH [a8], A</td><td><code>F0</code> LDH A, [a8]</td><td><code>FF00</code> + the next byte</td><td>12</td></tr>
+<tr><td><code>E2</code> LDH [C], A</td><td><code>F2</code> LDH A, [C]</td><td><code>FF00</code> + register C</td><td>8</td></tr>
+</table>
+<p>The H in <code>LDH</code> is for <em>high</em>: it only reaches <code>FF00–FFFF</code>. That's where the hardware registers live (see the <a href="../reference/memory-map.html">memory map</a>), so games use it constantly. <code>F0 00</code> reads the <a href="https://gbdev.io/pandocs/Joypad_Input.html">joypad</a>, for example.</p>
+<div class="callout"><strong>Signed or not?</strong> <code>JR</code>'s byte is signed, because it can jump backwards. The byte in <code>LDH</code> is <em>unsigned</em>: <code>85</code> means <code>FF85</code>. So which conversion from Lesson 7 do you want here, <code>u16(b)</code> or <code>u16(i8(b))</code>?</div>
+<p class="sidenote">None of today's instructions touch the flags.</p>
+
+<h2>Drill: which address?</h2>
+<p>Do about six. Find the bits that change, then look up the right table.</p>
+<div class="task" data-address-drill></div>
+
+<h2>Check yourself</h2>
+<div data-quiz="loads"></div>
+<script>
+window.QUIZZES={loads:[
+ {q:"HL = <code>C0FF</code>. After <code>LD [HL+], A</code>, which address was written and what is HL?",options:["<code>C100</code>, HL = <code>C100</code>","<code>C100</code>, HL = <code>C0FF</code>","<code>C0FF</code>, HL = <code>C100</code>","<code>C0FF</code>, HL = <code>C0FF</code>"],answer:2,why:"It uses the old HL, then adds 1."},
+ {q:"What does opcode <code>3A</code> (<code>00 11 1010</code>) do?",options:["<code>LD A, [HL-]</code>","<code>LD A, [HL+]</code>","<code>LD [HL-], A</code>","<code>LD A, [SP]</code>"],answer:0,why:"1010 reads into A, and rr = 3 means [HL-] in the r16mem table."},
+ {q:"The CPU runs <code>FA 34 C1</code>. Which address does it read?",options:["<code>34C1</code>","<code>FF34</code>","<code>FFC1</code>","<code>C134</code>"],answer:3,why:"A full 16-bit address, low byte first."},
+ {q:"From Lesson 8: B = <code>00</code> and C flag = 0. After <code>DEC B</code>, which flags are 1?",options:["N and C","N and H","Z and N","H and C"],answer:1,why:"B becomes FF, so it isn't zero. The low digit borrowed, and DEC never touches C."}
+]};
+</script>
+
+<h2>Your task</h2>
+<div class="task">
+<h3>Extend <code>cpu.odin</code></h3>
+<ol>
+<li>Save the test file below as <code>load_test.odin</code>. It compiles straight away.</li>
+<li>Turn your <code>21</code> and <code>31</code> cases into one case for <code>01 11 21 31</code>, using <code>set_r16</code>.</li>
+<li><code>r16mem_addr(cpu: ^Cpu, idx: u8) -&gt; u16</code>: returns the address to use, and moves HL for indexes 2 and 3.</li>
+<li>One case for <code>02 12 22 32</code> (write A) and one for <code>0A 1A 2A 3A</code> (read into A).</li>
+<li><code>EA</code> and <code>FA</code>, then <code>E0</code>, <code>F0</code>, <code>E2</code> and <code>F2</code>.</li>
+</ol>
+<p class="sidenote">Hints: in <code>r16mem_addr</code>, keep the old HL in a variable before you change it, since that's what you return. The other cases are each a <code>bus_read</code> or a <code>bus_write</code>: the only question is where the address comes from.</p>
+</div>
+<pre><code>package gb
+import "core:testing"
+
+@(test)
+ld_all_r16_n16 :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x01, 0x34, 0x12, // LD BC, 1234
+		0x11, 0x78, 0x56, // LD DE, 5678
+		0x21, 0xBC, 0x9A, // LD HL, 9ABC
+		0x31, 0xFE, 0xFF, // LD SP, FFFE
+	}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 4)
+	testing.expect_value(t, get_bc(&amp;cpu.r), 0x1234)
+	testing.expect_value(t, get_de(&amp;cpu.r), 0x5678)
+	testing.expect_value(t, get_hl(&amp;cpu.r), 0x9ABC)
+	testing.expect_value(t, cpu.r.sp, 0xFFFE)
+	testing.expect_value(t, cyc, 4*12)
+}
+
+Mem_Case :: struct { store, load: u8, addr, hl_after: u16 }
+
+// BC = C010, DE = C020, HL = C0FF
+MEM_CASES :: [4]Mem_Case{
+	{0x02, 0x0A, 0xC010, 0xC0FF}, // [BC]
+	{0x12, 0x1A, 0xC020, 0xC0FF}, // [DE]
+	{0x22, 0x2A, 0xC0FF, 0xC100}, // [HL+]
+	{0x32, 0x3A, 0xC0FF, 0xC0FE}, // [HL-]
+}
+
+// Runs one load with the pairs set as above. SP is a decoy: no load here uses it.
+run_load :: proc(b: ^Bus, prog: []u8, a: u8) -&gt; (cpu: Cpu, cycles: int) {
+	b.rom = prog
+	cpu.bus = b
+	cpu.r.a = a
+	set_bc(&amp;cpu.r, 0xC010)
+	set_de(&amp;cpu.r, 0xC020)
+	set_hl(&amp;cpu.r, 0xC0FF)
+	cpu.r.sp = 0xC030
+	cpu.r.f = transmute(Flags)u8(0xF0)
+	cycles = step(&amp;cpu)
+	return
+}
+
+@(test)
+ld_mem_a :: proc(t: ^testing.T) {
+	for c in MEM_CASES {
+		prog := [?]u8{c.store}
+		b: Bus
+		cpu, cyc := run_load(&amp;b, prog[:], 0x42)
+		got, hl := bus_read(&amp;b, c.addr), get_hl(&amp;cpu.r)
+		testing.expectf(t, got == 0x42, "opcode %02X: expected 42 at %04X, got %02X", c.store, c.addr, got)
+		testing.expectf(t, hl == c.hl_after, "opcode %02X: expected HL=%04X, got %04X", c.store, c.hl_after, hl)
+		testing.expectf(t, transmute(u8)cpu.r.f == 0xF0, "opcode %02X changed the flags", c.store)
+		testing.expectf(t, cyc == 8, "opcode %02X: expected 8 cycles, got %d", c.store, cyc)
+	}
+}
+
+@(test)
+ld_a_mem :: proc(t: ^testing.T) {
+	for c in MEM_CASES {
+		prog := [?]u8{c.load}
+		b: Bus
+		bus_write(&amp;b, c.addr, 0x42)
+		cpu, cyc := run_load(&amp;b, prog[:], 0x00)
+		hl := get_hl(&amp;cpu.r)
+		testing.expectf(t, cpu.r.a == 0x42, "opcode %02X: expected A=42, got %02X", c.load, cpu.r.a)
+		testing.expectf(t, hl == c.hl_after, "opcode %02X: expected HL=%04X, got %04X", c.load, c.hl_after, hl)
+		testing.expectf(t, transmute(u8)cpu.r.f == 0xF0, "opcode %02X changed the flags", c.load)
+		testing.expectf(t, cyc == 8, "opcode %02X: expected 8 cycles, got %d", c.load, cyc)
+	}
+}
+
+@(test)
+ld_a16 :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x3E, 0x42,       // LD A, 42
+		0xEA, 0x23, 0xC1, // LD [C123], A
+		0x3E, 0x00,       // LD A, 0
+		0xFA, 0x23, 0xC1, // LD A, [C123]
+	}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 4)
+	testing.expect_value(t, bus_read(&amp;b, 0xC123), 0x42)
+	testing.expect_value(t, cpu.r.a, 0x42)
+	testing.expect_value(t, cpu.r.pc, 10)
+	testing.expect_value(t, cyc, 8 + 16 + 8 + 16)
+}
+
+@(test)
+ldh :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x3E, 0x42, // LD A, 42
+		0xE0, 0x85, // LDH [85], A
+		0x3E, 0x99, // LD A, 99
+		0x0E, 0x90, // LD C, 90
+		0xE2,       // LDH [C], A
+		0xF0, 0x85, // LDH A, [85]
+		0x47,       // LD B, A
+		0xF2,       // LDH A, [C]
+	}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 8)
+	testing.expect_value(t, bus_read(&amp;b, 0xFF85), 0x42)
+	testing.expect_value(t, bus_read(&amp;b, 0xFF90), 0x99)
+	testing.expect_value(t, cpu.r.b, 0x42)
+	testing.expect_value(t, cpu.r.a, 0x99)
+	testing.expect_value(t, cyc, 8 + 12 + 8 + 8 + 8 + 12 + 4 + 8)
+}
+
+@(test)
+copy_loop :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x21, 0x10, 0x00, // 0000: LD HL, 0010
+		0x11, 0x00, 0xC0, // 0003: LD DE, C000
+		0x06, 0x04,       // 0006: LD B, 4
+		0x2A,             // 0008: LD A, [HL+]
+		0x12,             // 0009: LD [DE], A
+		0x13,             // 000A: INC DE
+		0x05,             // 000B: DEC B
+		0x20, 0xFA,       // 000C: JR NZ, 0008
+		0x76, 0x00,       // 000E: HALT, then one spare byte
+		0xDE, 0xAD, 0xBE, 0xEF, // 0010: the data to copy
+	}
+	b: Bus
+	cpu, _ := run(&amp;b, prog[:], 3 + 4*5)
+	for i in u16(0)..&lt;4 do testing.expect_value(t, bus_read(&amp;b, 0xC000 + i), prog[0x10 + i])
+	testing.expect_value(t, get_hl(&amp;cpu.r), 0x0014)
+	testing.expect_value(t, get_de(&amp;cpu.r), 0xC004)
+	testing.expect_value(t, cpu.r.pc, 0x000E)
+}</code></pre>
+<p>Go one test at a time: <code>ld_all_r16_n16</code>, <code>ld_mem_a</code>, <code>ld_a_mem</code>, <code>ld_a16</code>, then <code>ldh</code>. <code>copy_loop</code> needs the first three. At the end, <code>odin test .</code> should show 48 passing tests, and your CPU will handle 189 opcodes.</p>
+
+<h2>Read next</h2>
+<p><strong>Primary source:</strong> <a href="https://rgbds.gbdev.io/docs/gbz80.7">RGBDS: CPU instruction reference</a>. Read the entries for <code>LD [HLI],A</code> (another name for <code>[HL+]</code>) and <code>LDH [n16],A</code>.</p>
+
+<div class="callout ask"><strong>Stuck or curious?</strong> Ask me anything, or say "check it" after any step. Next time: the stack, which is what lets a program call a function and find its way back.</div>
+
+<nav class="course"><a href="0008-inc-and-dec.html">← Lesson 8: INC and DEC</a><a href="../reference/opcode-decoding.html">Decoding sheet</a><a href="0010-the-stack.html">Lesson 10: the stack →</a></nav>
+</main></body></html>

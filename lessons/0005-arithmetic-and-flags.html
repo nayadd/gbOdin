@@ -1,0 +1,143 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lesson 5 · Arithmetic and flags</title>
+<link rel="stylesheet" href="../assets/style.css"><script src="../assets/quiz.js"></script><script src="../assets/flag-drill.js"></script></head><body><main>
+<div class="kicker">Lesson 5 · Milestone: Tetris</div>
+<h1>Arithmetic, and what the flags remember</h1>
+<p class="lede">A <code>u8</code> forgets that it overflowed. The flags are how the CPU remembers, and they're what lets a game make decisions. Today: ADD, SUB and CP. About 25 minutes.</p>
+
+<h2>The family</h2>
+<p>You worked this out already: in the <code>80–BF</code> block, the pattern is <code>10 ooo sss</code>. The last three bits are an r8 source, and the middle three are the operation (<a href="https://gbdev.io/pandocs/CPU_Instruction_Set.html">Pan Docs: Block 2</a>). Today you need three of the eight:</p>
+<table>
+<tr><th>ooo</th><th>Opcodes</th><th>Instruction</th><th>Does</th></tr>
+<tr><td>0</td><td><code>80–87</code></td><td>ADD A, r8</td><td>A ← A + r8</td></tr>
+<tr><td>2</td><td><code>90–97</code></td><td>SUB A, r8</td><td>A ← A − r8</td></tr>
+<tr><td>7</td><td><code>B8–BF</code></td><td>CP A, r8</td><td>Computes A − r8, sets the flags, leaves A alone</td></tr>
+</table>
+<p>CP is how a game asks a question. "Is A equal to B?" becomes <code>CP A, B</code>, and then a look at the Z flag.</p>
+
+<h2>The four flags</h2>
+<table>
+<tr><th>Flag</th><th>After ADD</th><th>After SUB and CP</th></tr>
+<tr><td><strong>Z</strong> zero</td><td>The 8-bit result is 0</td><td>The 8-bit result is 0</td></tr>
+<tr><td><strong>N</strong> subtract</td><td>Always 0</td><td>Always 1</td></tr>
+<tr><td><strong>H</strong> half-carry</td><td>The low nibbles add up to more than <code>F</code></td><td>The low nibble had to borrow</td></tr>
+<tr><td><strong>C</strong> carry</td><td>The full sum is more than <code>FF</code></td><td>A was smaller than the operand</td></tr>
+</table>
+<p>H is the same idea as C, one hex digit down. Think of adding on paper, in hex:</p>
+<pre><code>  0F          F0          FF
++ 01        + 20        + 01
+----        ----        ----
+  10          10          00
+H: F+1 &gt; F  H: 0+0 fits  H: yes
+C: fits     C: 110 &gt; FF  C: 100 &gt; FF</code></pre>
+<p class="sidenote">H and N exist for one instruction, DAA, which corrects decimal arithmetic. Games use it for things like on-screen scores.</p>
+
+<div class="callout"><strong>Ruby → Odin.</strong> In Ruby, <code>a + v &gt; 0xFF</code> detects a carry. In Odin, if <code>a</code> and <code>v</code> are <code>u8</code>, the sum wraps <em>before</em> the comparison, so the test is never true. Widen first: <code>u16(a) + u16(v)</code>. Subtraction needs no widening, because you can compare the two values before you subtract.</div>
+
+<h2>Drill: predict the flags</h2>
+<p>Do about six. Tick every flag that ends up as 1.</p>
+<div class="task" data-flag-drill></div>
+
+<h2>Check yourself</h2>
+<div data-quiz="alu"></div>
+<script>
+window.QUIZZES={alu:[
+ {q:"A = 5, B = 5. After <code>CP A, B</code>, what are A and Z?",options:["A = 0, Z = 1","A = 0, Z = 0","A = 5, Z = 1","A = 5, Z = 0"],answer:2,why:"5 − 5 is 0, so Z is set. CP throws the result away, so A is still 5."},
+ {q:"C is 1 from an earlier ADD. The next ADD doesn't carry. C is now…",options:["0","1","A","B"],answer:0,why:"ADD always writes all four flags. It clears the ones that don't apply as well as setting the ones that do."},
+ {q:"From our last chat: how many T-cycles does <code>AE</code>, <code>XOR A, [HL]</code>, take?",options:["04","08","12","16"],answer:1,why:"Two memory accesses: fetch the opcode, then read [HL]. The result goes to A, which isn't in memory."},
+ {q:"<code>B0</code> is <code>10 110 000</code>. What do the middle bits mean here?",options:["the destination is [HL]","the source must be [HL]","the operand is in memory","the operation must be OR"],answer:3,why:"In this family they choose the operation: 6 is OR. The same bits named a destination in 40–7F."}
+]};
+</script>
+
+<h2>Your task</h2>
+<div class="task">
+<h3>Extend <code>cpu.odin</code></h3>
+<ol>
+<li><code>alu_add(cpu: ^Cpu, v: u8)</code>: add <code>v</code> to A and set all four flags.</li>
+<li><code>alu_cp(cpu: ^Cpu, v: u8)</code>: set the flags for A − <code>v</code>, and don't touch A.</li>
+<li><code>alu_sub(cpu: ^Cpu, v: u8)</code>: the same flags as CP, and A changes. Can you reuse what you just wrote?</li>
+<li>In <code>step</code>, add a <code>case</code> for <code>80–87</code>, one for <code>90–97</code> and one for <code>B8–BF</code>. Each takes 4 T-cycles, or 8 when the source is <code>[HL]</code>.</li>
+</ol>
+<p class="sidenote">Hints: a flag is a <code>bool</code>, so assign the comparison directly: <code>cpu.r.f.z = result == 0</code>. That sets <em>and</em> clears it. Work out H and C from the <em>old</em> A, before you overwrite it. <code>x &amp; 0xF</code> gives you a low nibble.</p>
+</div>
+<p>Save this as <code>alu_test.odin</code>:</p>
+<pre><code>package gb
+import "core:testing"
+
+Alu_Case :: struct { a, v, result, f: u8 }
+
+// Runs: LD A,a   LD B,v   op
+check_alu :: proc(t: ^testing.T, op: u8, c: Alu_Case) {
+	prog := [?]u8{0x3E, c.a, 0x06, c.v, op}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 3)
+	f := transmute(u8)cpu.r.f
+	testing.expectf(t, cpu.r.a == c.result, "A=%02X B=%02X: expected A=%02X, got %02X", c.a, c.v, c.result, cpu.r.a)
+	testing.expectf(t, f == c.f, "A=%02X B=%02X: expected ZNHC=%04b, got %04b", c.a, c.v, c.f &gt;&gt; 4, f &gt;&gt; 4)
+	testing.expect_value(t, cyc, 8 + 8 + 4)
+}
+
+@(test)
+add_sets_flags :: proc(t: ^testing.T) {
+	check_alu(t, 0x80, {0x12, 0x34, 0x46, 0x00}) // no flags
+	check_alu(t, 0x80, {0x0F, 0x01, 0x10, 0x20}) // H
+	check_alu(t, 0x80, {0xF0, 0x20, 0x10, 0x10}) // C
+	check_alu(t, 0x80, {0x80, 0x80, 0x00, 0x90}) // Z C
+	check_alu(t, 0x80, {0xFF, 0x01, 0x00, 0xB0}) // Z H C
+}
+
+@(test)
+cp_sets_flags_and_keeps_a :: proc(t: ^testing.T) {
+	check_alu(t, 0xB8, {0x46, 0x12, 0x46, 0x40}) // N
+	check_alu(t, 0xB8, {0x05, 0x05, 0x05, 0xC0}) // Z N
+	check_alu(t, 0xB8, {0x10, 0x01, 0x10, 0x60}) // N H
+	check_alu(t, 0xB8, {0x10, 0x20, 0x10, 0x50}) // N C
+	check_alu(t, 0xB8, {0x00, 0x01, 0x00, 0x70}) // N H C
+}
+
+@(test)
+sub_sets_flags :: proc(t: ^testing.T) {
+	check_alu(t, 0x90, {0x46, 0x12, 0x34, 0x40}) // N
+	check_alu(t, 0x90, {0x05, 0x05, 0x00, 0xC0}) // Z N
+	check_alu(t, 0x90, {0x10, 0x01, 0x0F, 0x60}) // N H
+	check_alu(t, 0x90, {0x10, 0x20, 0xF0, 0x50}) // N C
+	check_alu(t, 0x90, {0x00, 0x01, 0xFF, 0x70}) // N H C
+}
+
+@(test)
+add_clears_old_flags :: proc(t: ^testing.T) {
+	// LD A,FF   LD B,1   ADD A,B (sets Z H C)   ADD A,B (sets none)
+	prog := [?]u8{0x3E, 0xFF, 0x06, 0x01, 0x80, 0x80}
+	b: Bus
+	cpu, _ := run(&amp;b, prog[:], 4)
+	testing.expect_value(t, cpu.r.a, 1)
+	testing.expect_value(t, transmute(u8)cpu.r.f, 0x00)
+}
+
+@(test)
+alu_reads_memory :: proc(t: ^testing.T) {
+	// LD HL,C000   LD [HL],5   LD A,7   ADD A,[HL]   SUB A,[HL]   CP A,[HL]
+	prog := [?]u8{0x21, 0x00, 0xC0, 0x36, 0x05, 0x3E, 0x07, 0x86, 0x96, 0xBE}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 6)
+	testing.expect_value(t, cpu.r.a, 7)
+	testing.expect_value(t, transmute(u8)cpu.r.f, 0x40)
+	testing.expect_value(t, cyc, 12 + 12 + 8 + 3*8)
+}
+
+@(test)
+loads_keep_flags :: proc(t: ^testing.T) {
+	// LD A,FF   LD B,1   ADD A,B (sets Z H C)   LD C,B   LD D,9
+	prog := [?]u8{0x3E, 0xFF, 0x06, 0x01, 0x80, 0x48, 0x16, 0x09}
+	b: Bus
+	cpu, _ := run(&amp;b, prog[:], 5)
+	testing.expect_value(t, transmute(u8)cpu.r.f, 0xB0)
+}</code></pre>
+<p>The file compiles straight away, so you can go one test at a time, in this order: <code>add_sets_flags</code>, <code>cp_sets_flags_and_keeps_a</code>, <code>sub_sets_flags</code>. When a flag is wrong, the message shows all four as bits in the order Z N H C. At the end, <code>odin test .</code> should show 24 passing tests.</p>
+
+<h2>Read next</h2>
+<p><strong>Primary source:</strong> <a href="https://gbdev.io/pandocs/CPU_Registers_and_Flags.html">Pan Docs: CPU Registers and Flags</a>. You read it in Lesson 1. Read the flags section again now that you know what it's for.</p>
+
+<div class="callout ask"><strong>Stuck or curious?</strong> Ask me anything, or say "check it" after any step. Half-carry confuses almost everyone at first, so ask if it doesn't click. Next time you finish this block with the other five operations.</div>
+
+<nav class="course"><a href="0004-decoding-bit-patterns.html">← Lesson 4: bit patterns</a><a href="../reference/flags.html">Flags sheet</a><a href="0006-rest-of-the-alu.html">Lesson 6: the rest of the ALU →</a></nav>
+</main></body></html>

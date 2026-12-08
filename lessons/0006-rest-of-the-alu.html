@@ -1,0 +1,152 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lesson 6 · The rest of the ALU</title>
+<link rel="stylesheet" href="../assets/style.css"><script src="../assets/quiz.js"></script><script src="../assets/flag-drill.js"></script></head><body><main>
+<div class="kicker">Lesson 6 · Milestone: Tetris</div>
+<h1>The rest of the ALU</h1>
+<p class="lede">Five more operations complete the <code>80–BF</code> block. Three are one-liners. The other two let an 8-bit CPU do 16-bit maths. About 25 minutes.</p>
+
+<h2>Warm up</h2>
+<p>Four rounds of last lesson's drill, from memory. No peeking at the flags sheet.</p>
+<div class="task" data-flag-drill></div>
+
+<h2>The easy three: AND, XOR, OR</h2>
+<p>They work bit by bit and put the result in A. There are no carries, so apart from Z the flags are constants (<a href="https://gbdev.io/gb-opcodes/optables/">opcode table</a>):</p>
+<table>
+<tr><th>ooo</th><th>Opcodes</th><th>Instruction</th><th>Z</th><th>N</th><th>H</th><th>C</th></tr>
+<tr><td>4</td><td><code>A0–A7</code></td><td>AND A, r8</td><td>result is 0</td><td>0</td><td><strong>1</strong></td><td>0</td></tr>
+<tr><td>5</td><td><code>A8–AF</code></td><td>XOR A, r8</td><td>result is 0</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>6</td><td><code>B0–B7</code></td><td>OR A, r8</td><td>result is 0</td><td>0</td><td>0</td><td>0</td></tr>
+</table>
+<p>Yes, AND really does set H. It's a quirk of the hardware, and you have to copy it.</p>
+<div class="callout"><strong>Ruby → Odin.</strong> XOR is <code>^</code> in Ruby and <code>~</code> in Odin: <code>a ~ b</code>. In Odin, <code>^</code> is for pointers (<a href="https://odin-lang.org/docs/overview/#arithmetic-operators">Odin overview: operators</a>).</div>
+<p class="sidenote">You'll see <code>XOR A, A</code> (<code>AF</code>) a lot in real games. Anything XORed with itself is 0, so it's a way to clear A in one byte, where <code>LD A, 0</code> takes two.</p>
+
+<h2>The useful two: ADC and SBC</h2>
+<p>To add <code>12FF + 0101</code> with 8-bit registers, do what you'd do on paper. Start with the low bytes, and carry into the high ones:</p>
+<pre><code>low bytes:   FF + 01     = 00, carry 1     ADD
+high bytes:  12 + 01 + 1 = 14              ADC
+                                           result: 1400</code></pre>
+<p>The carry from the first step is waiting in the C flag, and <strong>ADC</strong> (add with carry) includes it. <strong>SBC</strong> does the same for subtraction: it takes away the operand <em>and</em> the borrow.</p>
+<table>
+<tr><th>ooo</th><th>Opcodes</th><th>Instruction</th><th>Does</th></tr>
+<tr><td>1</td><td><code>88–8F</code></td><td>ADC A, r8</td><td>A ← A + r8 + C</td></tr>
+<tr><td>3</td><td><code>98–9F</code></td><td>SBC A, r8</td><td>A ← A − r8 − C</td></tr>
+</table>
+<p>They set the flags by the same rules as ADD and SUB, except that the old C takes part in the H and C checks too.</p>
+<p><strong>The trap:</strong> it's tempting to write <code>alu_add(cpu, v + carry)</code>. If <code>v</code> is <code>FF</code> and the carry is 1, that sum wraps to <code>00</code> before <code>alu_add</code> ever sees it, and the carry disappears.</p>
+
+<h2>Drill: now with a carry coming in</h2>
+<p>Do about six.</p>
+<div class="task" data-flag-drill="ADC SBC"></div>
+
+<h2>Check yourself</h2>
+<div data-quiz="alu2"></div>
+<script>
+window.QUIZZES={alu2:[
+ {q:"Why is the low byte added before the high byte?",options:["the low byte lives in A","the high byte is bigger","memory stores it first","its carry is needed next"],answer:3,why:"The high byte's sum depends on whether the low byte carried."},
+ {q:"In Odin, which line XORs <code>a</code> with <code>b</code>?",options:["<code>a ~ b</code>","<code>a ^ b</code>","<code>a | b</code>","<code>a &amp; b</code>"],answer:0,why:"~ is XOR between two integers."},
+ {q:"A = <code>F0</code>, B = <code>0F</code>. After <code>AND A, B</code>, which flags are 1?",options:["Z and C","N and H","Z and H","H and C"],answer:2,why:"The numbers share no bits, so the result is 0 and Z is set. AND always sets H."},
+ {q:"From Lesson 4: what does <code>LD A, [HL]</code> do to the flags?",options:["clears all of them","leaves them as is","sets Z if A is 0","sets H and clears"],answer:1,why:"Loads never touch the flags. That's why a game can load new values between ADD and ADC."}
+]};
+</script>
+
+<h2>Your task</h2>
+<div class="task">
+<h3>Extend <code>cpu.odin</code></h3>
+<ol>
+<li>Save the test file below as <code>alu2_test.odin</code>. It compiles straight away.</li>
+<li><code>alu_and</code>, <code>alu_xor</code> and <code>alu_or</code>, with their cases in <code>step</code>.</li>
+<li><code>alu_adc</code>: add A, <code>v</code> and the old C flag.</li>
+<li><code>alu_sbc</code>: subtract <code>v</code> and the old C flag from A.</li>
+</ol>
+<p class="sidenote">Hints: <code>u8(cpu.r.f.c)</code> turns the flag into 0 or 1, and <code>u16(...)</code> works too. Read it into a variable first, because you're about to overwrite it. In SBC, <code>v + carry</code> can reach <code>0x100</code>, so think about which type to compare in.</p>
+</div>
+<pre><code>package gb
+import "core:testing"
+
+Carry_Case :: struct { a, b, f_before, result, f_after: u8 }
+
+// Runs a single opcode with A, B and F already set.
+check_op :: proc(t: ^testing.T, op: u8, c: Carry_Case) {
+	prog := [?]u8{op}
+	b := Bus{rom = prog[:]}
+	cpu := Cpu{bus = &amp;b}
+	cpu.r.a = c.a
+	cpu.r.b = c.b
+	cpu.r.f = transmute(Flags)c.f_before
+	cyc := step(&amp;cpu)
+	f := transmute(u8)cpu.r.f
+	carry := (c.f_before &gt;&gt; 4) &amp; 1
+	testing.expectf(t, cpu.r.a == c.result, "A=%02X B=%02X C=%d: expected A=%02X, got %02X", c.a, c.b, carry, c.result, cpu.r.a)
+	testing.expectf(t, f == c.f_after, "A=%02X B=%02X C=%d: expected ZNHC=%04b, got %04b", c.a, c.b, carry, c.f_after &gt;&gt; 4, f &gt;&gt; 4)
+	testing.expect_value(t, cyc, 4)
+}
+
+@(test)
+and_op :: proc(t: ^testing.T) {
+	check_op(t, 0xA0, {0xCC, 0xAA, 0xF0, 0x88, 0x20}) // H, and clears the rest
+	check_op(t, 0xA0, {0xF0, 0x0F, 0x00, 0x00, 0xA0}) // Z H
+}
+
+@(test)
+xor_op :: proc(t: ^testing.T) {
+	check_op(t, 0xA8, {0xCC, 0xAA, 0xF0, 0x66, 0x00})
+	check_op(t, 0xA8, {0x5A, 0x5A, 0x00, 0x00, 0x80}) // Z
+}
+
+@(test)
+or_op :: proc(t: ^testing.T) {
+	check_op(t, 0xB0, {0xCC, 0x22, 0xF0, 0xEE, 0x00})
+	check_op(t, 0xB0, {0x00, 0x00, 0x00, 0x00, 0x80}) // Z
+}
+
+@(test)
+adc_op :: proc(t: ^testing.T) {
+	check_op(t, 0x88, {0x12, 0x34, 0x00, 0x46, 0x00}) // no carry in: same as ADD
+	check_op(t, 0x88, {0x12, 0x34, 0x10, 0x47, 0x00}) // carry in, then cleared
+	check_op(t, 0x88, {0x0F, 0x00, 0x10, 0x10, 0x20}) // the carry causes H
+	check_op(t, 0x88, {0xF0, 0x20, 0x10, 0x11, 0x10}) // C
+	check_op(t, 0x88, {0x00, 0xFF, 0x10, 0x00, 0xB0}) // the trap: Z H C
+}
+
+@(test)
+sbc_op :: proc(t: ^testing.T) {
+	check_op(t, 0x98, {0x46, 0x12, 0x00, 0x34, 0x40}) // no carry in: same as SUB
+	check_op(t, 0x98, {0x46, 0x12, 0x10, 0x33, 0x40}) // carry in, then cleared
+	check_op(t, 0x98, {0x10, 0x0F, 0x10, 0x00, 0xE0}) // Z N H
+	check_op(t, 0x98, {0x05, 0x05, 0x10, 0xFF, 0x70}) // the carry causes H and C
+	check_op(t, 0x98, {0x00, 0xFF, 0x10, 0x00, 0xF0}) // the trap: Z N H C
+}
+
+@(test)
+sixteen_bit_maths :: proc(t: ^testing.T) {
+	// DE = 12FF + 0101, low byte first
+	add := [?]u8{0x3E, 0xFF, 0x06, 0x01, 0x80, 0x5F, 0x3E, 0x12, 0x06, 0x01, 0x88, 0x57}
+	b1: Bus
+	cpu1, _ := run(&amp;b1, add[:], 8)
+	testing.expect_value(t, get_de(&amp;cpu1.r), 0x1400)
+
+	// DE = 1200 - 0001, low byte first
+	sub := [?]u8{0x3E, 0x00, 0x06, 0x01, 0x90, 0x5F, 0x3E, 0x12, 0x06, 0x00, 0x98, 0x57}
+	b2: Bus
+	cpu2, _ := run(&amp;b2, sub[:], 8)
+	testing.expect_value(t, get_de(&amp;cpu2.r), 0x11FF)
+}
+
+@(test)
+whole_alu_block_is_covered :: proc(t: ^testing.T) {
+	prog: [64]u8
+	for &amp;op, i in prog do op = u8(0x80 + i)
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 64)
+	testing.expect_value(t, cpu.r.pc, 64)
+	testing.expect_value(t, cyc, 56*4 + 8*8)
+}</code></pre>
+<p>Go one test at a time, starting with <code>and_op</code>. <code>C=</code> in a failure message is the carry coming <em>in</em>. At the end, <code>odin test .</code> should show 31 passing tests.</p>
+
+<h2>Read next</h2>
+<p><strong>Primary source:</strong> <a href="https://rgbds.gbdev.io/docs/gbz80.7">RGBDS: CPU instruction reference</a>. Look up ADC, SBC and AND, and compare the flag descriptions with your code.</p>
+
+<div class="callout ask"><strong>Stuck or curious?</strong> Ask me anything, or say "check it" after any step. Next time the flags start making decisions: conditional jumps, and your first real loop.</div>
+
+<nav class="course"><a href="0005-arithmetic-and-flags.html">← Lesson 5: arithmetic and flags</a><a href="../reference/flags.html">Flags sheet</a><a href="0007-conditional-jumps.html">Lesson 7: conditional jumps →</a></nav>
+</main></body></html>

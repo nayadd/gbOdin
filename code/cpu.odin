@@ -1,0 +1,395 @@
+package gb
+import "core:fmt"
+import "core:c"
+
+Registers :: struct {
+    a: u8,
+    f: Flags,
+    b: u8,
+    c: u8,
+    d: u8, 
+    e: u8, 
+    h: u8, 
+    l: u8,
+    sp: u16,
+    pc: u16
+}
+
+Flags :: bit_field u8 { 
+    _: u8   | 4, // low nibble, always zero
+    c: bool | 1, // bit 4
+    h: bool | 1, // bit 5
+    n: bool | 1, // bit 6
+    z: bool | 1, // bit 7
+}
+
+Cpu :: struct { 
+    r: Registers,
+    bus: ^Bus, 
+    halted: bool 
+}
+
+get_bc :: proc(r : ^Registers) -> u16 {
+    return u16(r.b) << 8 | u16(r.c)
+}
+
+set_bc :: proc(r : ^Registers, v: u16){
+    r.b = u8(v >> 8)
+    r.c = u8(v)
+}
+
+get_de :: proc(r : ^Registers) -> u16 {
+    return u16(r.d) << 8 | u16(r.e)
+}
+
+set_de :: proc(r : ^Registers, v: u16){
+    r.d = u8(v >> 8)
+    r.e = u8(v)
+}
+
+get_hl :: proc(r : ^Registers) -> u16 {
+    return u16(r.h) << 8 | u16(r.l)
+}
+
+set_hl :: proc(r : ^Registers, v: u16){
+    r.h = u8(v >> 8)
+    r.l = u8(v)
+}
+
+get_af :: proc(r : ^Registers) -> u16 {
+    return u16(r.a) << 8 | u16(transmute(u8)r.f)
+}
+
+set_af :: proc(r : ^Registers, v: u16){
+    r.a = u8(v >> 8)
+    r.f = transmute(Flags)u8(v & 0xF0)
+}
+
+fetch8 :: proc(cpu: ^Cpu) -> u8{
+    val := bus_read(cpu.bus, cpu.r.pc)
+    cpu.r.pc +=1
+    return val
+}
+
+fetch16 :: proc(cpu: ^Cpu) -> u16{
+    val := bus_read16(cpu.bus, cpu.r.pc)
+    cpu.r.pc +=2
+    return val
+}
+
+step :: proc(cpu: ^Cpu) -> int{
+    pc := cpu.r.pc
+    op_code := fetch8(cpu)
+    dest := (op_code >> 3) & 7
+    source := op_code & 7
+    cc :=  (op_code >> 3) & 3
+    index16 := (op_code >> 4) & 3
+
+    switch op_code{
+        case 0x00: return 4
+        case 0x06, 0x0E, 
+             0x16, 0x1E, 
+             0x26, 0x2E, 
+             0x36, 0x3E:    set_r8(cpu, dest, fetch8(cpu))
+                            return 12 if dest == 6 else 8
+
+        case 0x18:          cpu.r.pc += u16(i8(fetch8(cpu)))
+                            return 12
+        case 0x20, 0x28, 
+             0x30, 0x38:    offset:= u16(i8(fetch8(cpu)))
+                            if check_cond(cpu, cc) {
+                                cpu.r.pc += offset
+                                return 12 
+                            } else{
+                                return 8
+                            }
+
+        case 0x01, 0x11,  
+             0x21, 0x31:    set_r16(cpu, index16, fetch16(cpu))
+                            return 12
+
+        case 0xC2, 0xCA,
+             0xD2, 0xDA:    target:= fetch16(cpu)
+                            if check_cond(cpu, cc) {
+                                cpu.r.pc = target
+                                return 16 
+                            } else{
+                                return 12
+                            }
+        case 0xC3:          cpu.r.pc = fetch16(cpu)
+                            return 16
+        case 0x76:          cpu.halted = true
+                            return 4
+        
+        case 0x40..=0x7F:   set_r8(cpu, dest, get_r8(cpu, source))
+                            return 8 if (source == 6 || dest == 6) else 4
+
+        case 0x80..=0x87:   alu_add(cpu, get_r8(cpu, source))
+                            return 8 if source == 6 else 4
+        case 0x90..=0x97:   alu_sub(cpu, get_r8(cpu, source))
+                            return 8 if source == 6 else 4
+        case 0xB8..=0xBF:   alu_cp(cpu, get_r8(cpu, source))
+                            return 8 if source == 6 else 4
+
+        case 0xA0..=0xA7:   alu_and(cpu, get_r8(cpu, source))
+                            return 8 if source == 6 else 4  
+        case 0xA8..=0xAF:   alu_xor(cpu, get_r8(cpu, source))
+                            return 8 if source == 6 else 4
+        case 0xB0..=0xB7:   alu_or(cpu, get_r8(cpu, source))
+                            return 8 if source == 6 else 4    
+        case 0x88..=0x8F:   alu_adc(cpu, get_r8(cpu, source))
+                            return 8 if source == 6 else 4
+        case 0x98..=0x9F:   alu_sbc(cpu, get_r8(cpu, source))
+                            return 8 if source == 6 else 4
+                            
+        case 0x04, 0x0C, 
+             0x14, 0x1C,
+             0x24, 0x2C,
+             0x34, 0x3C:    inc:=alu_inc(cpu, get_r8(cpu, dest))
+                            set_r8(cpu, dest, inc)
+                            return 12 if dest == 6 else 4
+        
+        case 0x05, 0x0D, 0x15, 
+             0x1D, 0x25, 
+             0x2D, 0x35, 
+             0x3D:          dec:=alu_dec(cpu, get_r8(cpu, dest))
+                            set_r8(cpu, dest, dec)
+                            return 12 if dest == 6 else 4
+
+        case 0x03, 0x13,
+             0x23, 0x33:    set_r16(cpu, index16, get_r16(cpu, index16)+1)
+                            return 8
+
+        case 0x0B, 0x1B,
+             0x2B, 0x3B:    set_r16(cpu, index16, get_r16(cpu, index16)-1)
+                            return 8
+                        
+        case 0x02, 0x12, 
+             0x22, 0x32:    bus_write(cpu.bus, r16mem_addr(cpu, index16), cpu.r.a)
+                            return 8
+
+        case 0x0A, 0x1A, 
+             0x2A, 0x3A:    cpu.r.a = bus_read(cpu.bus, r16mem_addr(cpu,index16))
+                            return 8
+        
+        case 0xEA:          bus_write(cpu.bus, fetch16(cpu), cpu.r.a)
+                            return 16
+
+        case 0xFA:          cpu.r.a = bus_read(cpu.bus, fetch16(cpu))
+                            return 16        
+        
+        case 0xE0:          bus_write(cpu.bus, 0xFF00 +  u16(fetch8(cpu)) , cpu.r.a)
+                            return 12
+
+        case 0xF0:          cpu.r.a = bus_read(cpu.bus, 0xFF00 +  u16(fetch8(cpu)))
+                            return 12
+
+        case 0xE2:          bus_write(cpu.bus, 0xFF00 +  u16(cpu.r.c) , cpu.r.a)
+                            return 8
+
+        case 0xF2:          cpu.r.a = bus_read(cpu.bus, 0xFF00 +  u16(cpu.r.c))
+                            return 8
+                            
+        case 0xC5:          push16(cpu, get_bc(&cpu.r))
+                            return 16
+        case 0xD5:          push16(cpu, get_de(&cpu.r))
+                            return 16
+        case 0xE5:          push16(cpu, get_hl(&cpu.r))
+                            return 16   
+        case 0xF5:          push16(cpu, get_af(&cpu.r))
+                            return 16
+
+        case 0xC1:          set_bc(&cpu.r,pop16(cpu))
+                            return 12
+        case 0xD1:          set_de(&cpu.r,pop16(cpu))
+                            return 12
+        case 0xE1:          set_hl(&cpu.r,pop16(cpu))
+                            return 12
+        case 0xF1:          set_af(&cpu.r,pop16(cpu))
+                            return 12
+
+        case 0xCD:          target := fetch16(cpu)
+                            push16(cpu, cpu.r.pc)
+                            cpu.r.pc = target
+                            return 24 
+                            
+        case 0xC9:          cpu.r.pc = pop16(cpu)
+                            return 16                            
+        case:               fmt.panicf("unimplemented opcode %02X at %04X", op_code, pc)
+    }
+}
+
+//C1, D1, E1, F1
+get_r8 :: proc(cpu: ^Cpu, idx: u8) -> u8{
+    switch idx{
+        case 0: return cpu.r.b
+        case 1: return cpu.r.c
+        case 2: return cpu.r.d
+        case 3: return cpu.r.e
+        case 4: return cpu.r.h
+        case 5: return cpu.r.l
+        case 6: return bus_read(cpu.bus, get_hl(&cpu.r))
+        case 7: return cpu.r.a
+        case: fmt.panicf("unknown index %02x", idx)
+    }
+}
+
+set_r8 :: proc(cpu: ^Cpu, idx: u8, v: u8){
+    switch idx{
+        case 0: cpu.r.b = v
+        case 1: cpu.r.c = v
+        case 2: cpu.r.d = v
+        case 3: cpu.r.e = v
+        case 4: cpu.r.h = v
+        case 5: cpu.r.l = v
+        case 6: bus_write(cpu.bus, get_hl(&cpu.r), v)
+        case 7: cpu.r.a = v
+        case: fmt.panicf("unknown index %02x", idx)
+    }
+}
+
+alu_add :: proc(cpu: ^Cpu, v: u8){
+    sum16 := u16(v) + u16(cpu.r.a)
+    sum := v + cpu.r.a
+    nibble_sum := cpu.r.a & 0xF + v & 0xF
+    cpu.r.f.c = true if sum16 > 0xFF else false
+    cpu.r.f.h = true if nibble_sum > 0xF else false
+    cpu.r.f.n = false
+    cpu.r.f.z = true if sum ==0 else false
+    cpu.r.a = sum
+}
+
+alu_cp ::proc(cpu: ^Cpu, v: u8){
+    cpu.r.f.z = true if (cpu.r.a == v) else false
+    cpu.r.f.n = true
+    cpu.r.f.h = true if (cpu.r.a & 0xF < v & 0xF) else false
+    cpu.r.f.c = true if (cpu.r.a < v) else false
+}
+
+alu_sub :: proc(cpu: ^Cpu, v: u8) {
+    alu_cp(cpu, v)
+    cpu.r.a -= v
+}
+
+alu_and :: proc(cpu: ^Cpu, v:u8){
+    result := cpu.r.a & v
+    cpu.r.f.z = true if (result == 0) else false
+    cpu.r.f.n = false
+    cpu.r.f.h = true
+    cpu.r.f.c = false
+    cpu.r.a = result
+}
+alu_xor :: proc(cpu: ^Cpu, v:u8){
+    result := cpu.r.a ~ v
+    cpu.r.f.z = true if (result == 0) else false
+    cpu.r.f.n = false
+    cpu.r.f.h = false
+    cpu.r.f.c = false
+    cpu.r.a = result
+}
+alu_or :: proc(cpu: ^Cpu, v:u8){
+    result := cpu.r.a | v
+    cpu.r.f.z = true if (result == 0) else false
+    cpu.r.f.n = false
+    cpu.r.f.h = false
+    cpu.r.f.c = false
+    cpu.r.a = result
+}
+
+alu_adc :: proc(cpu: ^Cpu, v: u8){
+    carry := u8(cpu.r.f.c)
+    sum16 := u16(v) + u16(cpu.r.a) + u16(carry)
+    sum := v + cpu.r.a + carry
+    nibble_sum := cpu.r.a & 0xF + v & 0xF + carry
+    
+    cpu.r.f.c = true if sum16 > 0xFF else false
+    cpu.r.f.h = true if nibble_sum > 0xF else false
+    cpu.r.f.n = false
+    cpu.r.f.z = true if sum ==0 else false
+    cpu.r.a = sum
+}
+
+alu_sbc :: proc(cpu: ^Cpu, v: u8) {
+    carry := u8(cpu.r.f.c)
+    sub := cpu.r.a - v - carry
+
+    cpu.r.f.c = true if u16(cpu.r.a) < u16(v) + u16(carry) else false
+    cpu.r.f.h = true if (cpu.r.a & 0xF) < (v & 0xF + carry) else false
+    cpu.r.f.n = true
+    cpu.r.f.z = true if u8(sub) == 0 else false
+    cpu.r.a = u8(sub)
+
+}
+
+check_cond :: proc(cpu: ^Cpu, cc: u8) -> bool{
+    switch cc{
+        case 0: return !cpu.r.f.z
+        case 1: return cpu.r.f.z
+        case 2: return !cpu.r.f.c
+        case 3: return cpu.r.f.c
+        case: fmt.panicf("unknown cc %02x", cc)
+    }
+}
+
+alu_inc :: proc(cpu: ^Cpu, v: u8) -> u8{
+    val := v+1
+    cpu.r.f.n = false
+    cpu.r.f.z = true if val==0 else false
+    cpu.r.f.h = true if val & 0xF == 0x0 else false
+
+    return val
+}
+
+alu_dec :: proc(cpu: ^Cpu, v: u8) -> u8{
+    val := v-1
+    cpu.r.f.n = true
+    cpu.r.f.z = true if val==0 else false
+    cpu.r.f.h = true if val & 0xF == 0xF else false
+
+    return val
+}
+
+get_r16 :: proc(cpu: ^Cpu, idx: u8) -> u16{
+    switch idx{
+        case 0: return get_bc(&cpu.r)
+        case 1: return get_de(&cpu.r)
+        case 2: return get_hl(&cpu.r)
+        case 3: return cpu.r.sp
+        case: fmt.panicf("unknown index %02x", idx)
+    }
+}
+
+set_r16 :: proc(cpu: ^Cpu, idx: u8, v: u16){
+    switch idx{
+        case 0: set_bc(&cpu.r, v)
+        case 1: set_de(&cpu.r, v)
+        case 2: set_hl(&cpu.r, v)
+        case 3: cpu.r.sp = v
+        case: fmt.panicf("unknown index %02x", idx)
+    }
+}
+
+r16mem_addr :: proc(cpu: ^Cpu, idx: u8) -> u16{
+    switch idx{
+        case 0: return get_bc(&cpu.r)
+        case 1: return get_de(&cpu.r)
+        case 2: hl := get_hl(&cpu.r)
+                set_hl(&cpu.r, hl+1) // move +1
+                return hl 
+        case 3: hl := get_hl(&cpu.r)
+                set_hl(&cpu.r, hl-1) // subtract 1
+                return hl 
+        case: fmt.panicf("unknown index %02x", idx)
+    }
+}
+
+push16 :: proc(cpu: ^Cpu, v: u16){
+    cpu.r.sp -= 0x2
+    bus_write16(cpu.bus, cpu.r.sp, v)
+}
+
+pop16 :: proc(cpu: ^Cpu) -> u16{
+    val := bus_read16(cpu.bus, cpu.r.sp)
+    cpu.r.sp += 0x2
+    return val
+}

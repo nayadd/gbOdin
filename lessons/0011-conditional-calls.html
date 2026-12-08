@@ -1,0 +1,170 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lesson 11 · Conditional calls</title>
+<link rel="stylesheet" href="../assets/style.css"><script src="../assets/quiz.js"></script><script src="../assets/call-drill.js"></script></head><body><main>
+<div class="kicker">Lesson 11 · Milestone: Tetris</div>
+<h1>Return if zero</h1>
+<p class="lede">Calls and returns that check a flag first. You already have every piece: <code>check_cond</code>, <code>push16</code> and <code>pop16</code>. About 20 minutes.</p>
+
+<h2>Warm up: where does it come from?</h2>
+<p>Three questions on Lesson 10 before anything new.</p>
+<div data-quiz="warmup"></div>
+
+<h2>RET cc: the early return</h2>
+<p>You write this in Ruby all the time:</p>
+<pre><code>return if zero?</code></pre>
+<p>On the Game Boy that's one instruction, <code>RET Z</code>. Inside the CPU:</p>
+<pre><code># RET Z
+pc = pop if z</code></pre>
+<p>If the condition is false, nothing is popped and the program carries on with the next instruction.</p>
+
+<h2>CALL cc: the optional call</h2>
+<pre><code># CALL NZ, 0400
+target = fetch16     # always
+if !z
+  push(pc)
+  pc = target
+end</code></pre>
+<p>The fetch is <strong>outside</strong> the <code>if</code>. The two address bytes are in the program whether or not the call happens. If you skip the fetch, PC is left pointing at the address, and the CPU runs those bytes as instructions. It's the same rule as your <code>JP cc</code>.</p>
+
+<h2>Try it</h2>
+<p>Where do PC and SP end up? Check the condition first. Aim for four right in a row.</p>
+<div class="task" data-call-drill></div>
+
+<h2>The opcodes</h2>
+<table>
+<tr><th></th><th>NZ</th><th>Z</th><th>NC</th><th>C</th><th>If true</th><th>If false</th></tr>
+<tr><td>RET cc</td><td><code>C0</code></td><td><code>C8</code></td><td><code>D0</code></td><td><code>D8</code></td><td>20 cycles</td><td>8 cycles</td></tr>
+<tr><td>CALL cc, a16</td><td><code>C4</code></td><td><code>CC</code></td><td><code>D4</code></td><td><code>DC</code></td><td>24 cycles</td><td>12 cycles</td></tr>
+</table>
+<p>The condition is in the same bits as in <code>JP cc</code>, so the <code>cc</code> you already compute in <code>step</code> works here too.</p>
+<p class="sidenote">A taken <code>RET cc</code> costs 20, but a plain <code>RET</code> costs 16: checking the condition takes an extra 4. Cycle counts are from the <a href="https://gbdev.io/gb-opcodes/optables/">opcode table</a>.</p>
+
+<h2>RST: a one-byte call</h2>
+<p><code>RST</code> is a <code>CALL</code> with nothing to fetch. It can only go to eight addresses, and the address is hidden in the opcode itself:</p>
+<pre><code># RST 28
+push(pc)
+pc = 0x28</code></pre>
+<table>
+<tr><th>Opcode</th><td><code>C7</code></td><td><code>CF</code></td><td><code>D7</code></td><td><code>DF</code></td><td><code>E7</code></td><td><code>EF</code></td><td><code>F7</code></td><td><code>FF</code></td></tr>
+<tr><th>Goes to</th><td><code>00</code></td><td><code>08</code></td><td><code>10</code></td><td><code>18</code></td><td><code>20</code></td><td><code>28</code></td><td><code>30</code></td><td><code>38</code></td></tr>
+</table>
+<p>All eight take 16 cycles. Here are two of them in binary, next to their addresses:</p>
+<pre><code>EF = 11 101 111      28 = 00 101 000
+D7 = 11 010 111      10 = 00 010 000</code></pre>
+<p>The middle three bits already sit in the right place. Which mask keeps those and clears the rest?</p>
+
+<h2>Check yourself</h2>
+<div data-quiz="calls"></div>
+<script>
+window.QUIZZES={warmup:[
+ {q:"Which register decides which instruction runs next?",options:["SP","HL","PC","AF"],answer:2,why:"PC is the address of the next instruction. SP is the address of the top of the stack."},
+ {q:"Where does <code>RET</code> get its address from?",options:["The stack, with <code>pop16</code>","The program, with <code>fetch16</code>","A register, with <code>get_hl</code>","The program, with <code>fetch8</code>"],answer:0,why:"CALL pushed it there. RET is a single byte, so there is nothing after it to fetch."},
+ {q:"Where does <code>CALL a16</code> get its target from?",options:["The stack, with <code>pop16</code>","A register, with <code>get_hl</code>","A register, with <code>get_bc</code>","The program, with <code>fetch16</code>"],answer:3,why:"The target is written in the two bytes after the opcode."}
+],calls:[
+ {q:"<code>CALL Z, 0400</code> is at <code>0150</code>, and Z is off. Where is PC afterwards?",options:["<code>0151</code>","<code>0153</code>","<code>0400</code>","<code>0150</code>"],answer:1,why:"No call, but the CPU still reads all 3 bytes."},
+ {q:"<code>RET NC</code> runs with the carry flag on. What happens to SP?",options:["It stays the same","It goes up by two","It goes down by two","It goes up by one"],answer:0,why:"NC means \"no carry\", so the condition is false and nothing is popped."},
+ {q:"<code>RST 08</code> is at <code>0200</code>. Which address does it push?",options:["<code>0203</code>","<code>0008</code>","<code>0200</code>","<code>0201</code>"],answer:3,why:"RST is 1 byte long, so the next instruction is at 0201."}
+]};
+</script>
+
+<h2>Your task</h2>
+<div class="task">
+<h3>Extend <code>cpu.odin</code></h3>
+<ol>
+<li>Save the test file below as <code>call_test.odin</code>. It compiles straight away.</li>
+<li>The four <code>RET cc</code> opcodes, in one case. Run <code>ret_conditions</code>.</li>
+<li>The four <code>CALL cc</code> opcodes, in one case. Run <code>call_conditions</code>, then <code>recursive_countdown</code>.</li>
+<li>The eight <code>RST</code> opcodes, in one case. Run <code>rst_all</code>.</li>
+</ol>
+<p class="sidenote">Hint: your <code>JP cc</code> case has the shape you need for <code>CALL cc</code>. For <code>RST</code>, the opcode is a <code>u8</code> and PC is a <code>u16</code>, so you'll need a conversion.</p>
+</div>
+<pre><code>package gb
+import "core:testing"
+
+// Runs one instruction at 0150 with F and the stack already set.
+// The value on top of the stack is 0234.
+check_call :: proc(t: ^testing.T, code: []u8, f: u8, want_pc, want_sp: u16, want_cycles: int) -> (top: u16) {
+	rom: [0x200]u8
+	copy(rom[0x150:], code)
+	b := Bus{rom = rom[:]}
+	cpu := Cpu{bus = &amp;b}
+	cpu.r.pc = 0x0150
+	cpu.r.sp = 0xDFF0
+	bus_write16(&amp;b, 0xDFF0, 0x0234)
+	cpu.r.f = transmute(Flags)f
+	cyc := step(&amp;cpu)
+	testing.expectf(t, cpu.r.pc == want_pc, "opcode %02X, ZNHC=%04b: expected PC=%04X, got %04X", code[0], f &gt;&gt; 4, want_pc, cpu.r.pc)
+	testing.expectf(t, cpu.r.sp == want_sp, "opcode %02X, ZNHC=%04b: expected SP=%04X, got %04X", code[0], f &gt;&gt; 4, want_sp, cpu.r.sp)
+	testing.expectf(t, cyc == want_cycles, "opcode %02X, ZNHC=%04b: expected %d cycles, got %d", code[0], f &gt;&gt; 4, want_cycles, cyc)
+	testing.expect_value(t, transmute(u8)cpu.r.f, f)
+	return bus_read16(&amp;b, cpu.r.sp)
+}
+
+Call_Case :: struct { ret, call, f_yes, f_no: u8 }
+
+CALL_CASES :: [4]Call_Case{
+	{0xC0, 0xC4, 0x70, 0x80}, // NZ
+	{0xC8, 0xCC, 0x80, 0x70}, // Z
+	{0xD0, 0xD4, 0xE0, 0x10}, // NC
+	{0xD8, 0xDC, 0x10, 0xE0}, // C
+}
+
+@(test)
+ret_conditions :: proc(t: ^testing.T) {
+	for c in CALL_CASES {
+		code := [?]u8{c.ret}
+		check_call(t, code[:], c.f_yes, 0x0234, 0xDFF2, 20)
+		check_call(t, code[:], c.f_no, 0x0151, 0xDFF0, 8)
+	}
+}
+
+@(test)
+call_conditions :: proc(t: ^testing.T) {
+	for c in CALL_CASES {
+		code := [?]u8{c.call, 0x00, 0x04}
+		top := check_call(t, code[:], c.f_yes, 0x0400, 0xDFEE, 24)
+		testing.expect_value(t, top, 0x0153) // the return address
+		top = check_call(t, code[:], c.f_no, 0x0153, 0xDFF0, 12)
+		testing.expect_value(t, top, 0x0234) // the stack is untouched
+	}
+}
+
+@(test)
+recursive_countdown :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x31, 0x00, 0xE0, // 0000: LD SP, E000
+		0x06, 0x03,       // 0003: LD B, 3
+		0xCD, 0x09, 0x00, // 0005: CALL count
+		0x76,             // 0008: HALT
+		0x0C,             // 0009: count: INC C
+		0x05,             // 000A:        DEC B
+		0xC8,             // 000B:        RET Z
+		0xC4, 0x09, 0x00, // 000C:        CALL NZ, count
+		0xC9,             // 000F:        RET
+	}
+	b: Bus
+	cpu, _ := run(&amp;b, prog[:], 16)
+	testing.expect_value(t, cpu.r.b, 0)
+	testing.expect_value(t, cpu.r.c, 3)
+	testing.expect_value(t, cpu.r.pc, 0x0008)
+	testing.expect_value(t, cpu.r.sp, 0xE000)
+}
+
+@(test)
+rst_all :: proc(t: ^testing.T) {
+	ops := [8]u8{0xC7, 0xCF, 0xD7, 0xDF, 0xE7, 0xEF, 0xF7, 0xFF}
+	targets := [8]u16{0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38}
+	for op, i in ops {
+		code := [?]u8{op}
+		top := check_call(t, code[:], 0xF0, targets[i], 0xDFEE, 16)
+		testing.expect_value(t, top, 0x0151) // the return address
+	}
+}</code></pre>
+<p>In <code>recursive_countdown</code>, a function calls itself, then every call returns in turn. At the end, <code>odin test .</code> should show 58 passing tests, and your CPU will handle 215 opcodes.</p>
+
+<h2>Read next</h2>
+<p><strong>Primary source:</strong> <a href="https://rgbds.gbdev.io/docs/gbz80.7">RGBDS: CPU instruction reference</a>. Read the entries for <code>CALL cc, n16</code>, <code>RET cc</code> and <code>RST vec</code>, and compare the cycles for taken and untaken. They count in M-cycles there: 1 M-cycle is 4 of ours.</p>
+
+<div class="callout ask"><strong>Stuck or curious?</strong> Ask me anything, or say "check it" after any step. Next time: the ALU operations you already wrote, with a number from the program instead of a register.</div>
+
+<nav class="course"><a href="0010-the-stack.html">← Lesson 10: the stack</a><a href="../reference/opcode-decoding.html">Decoding sheet</a><span>Lesson 12: ALU with numbers →</span></nav>
+</main></body></html>

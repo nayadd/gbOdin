@@ -1,0 +1,190 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lesson 8 · INC and DEC</title>
+<link rel="stylesheet" href="../assets/style.css"><script src="../assets/quiz.js"></script><script src="../assets/flag-drill.js"></script></head><body><main>
+<div class="kicker">Lesson 8 · Milestone: Tetris</div>
+<h1>Counting by one</h1>
+<p class="lede">Two small instructions that sit inside almost every loop: one moves a pointer, the other counts down. 24 opcodes from four patterns. About 25 minutes.</p>
+
+<h2>What they're for</h2>
+<p>This fills memory with a value, the way a game clears the screen:</p>
+<pre><code>loop: LD [HL], 42    write a byte
+      INC HL         move to the next address
+      DEC B          one fewer to go
+      JR NZ, loop    repeat until B is 0</code></pre>
+<p>In Ruby that's roughly <code>b.times { mem[hl] = 0x42; hl += 1 }</code>. <code>DEC B</code> sets the Z flag when B reaches 0, so the loop needs no <code>CP</code>.</p>
+
+<h2>The 8-bit versions</h2>
+<table>
+<tr><th>Bits</th><th>Instruction</th><th>Z</th><th>N</th><th>H</th><th>C</th><th>Cycles</th><th>With [HL]</th></tr>
+<tr><td style="white-space:nowrap"><code>00 ddd 100</code></td><td>INC r8</td><td>result is 0</td><td>0</td><td>your turn</td><td><strong>unchanged</strong></td><td>4</td><td>12</td></tr>
+<tr><td style="white-space:nowrap"><code>00 ddd 101</code></td><td>DEC r8</td><td>result is 0</td><td>1</td><td>low digit was 0</td><td><strong>unchanged</strong></td><td>4</td><td>12</td></tr>
+</table>
+<p>You found the DEC rule yourself: it borrows when the low digit goes from <code>0</code> to <code>F</code>. INC is the mirror image. Which low digit spills into the high one when you add 1?</p>
+<p><strong>The trap: C keeps its old value.</strong> <code>INC</code> on <code>FF</code> wraps to <code>00</code> and still doesn't touch the carry. So <code>INC A</code> is <em>not</em> the same as adding 1 with <code>ADD</code>, and calling <code>alu_add</code> would give you the wrong flags. It's useful, too: a loop adding big numbers with <code>ADC</code> can count down without losing its carry.</p>
+<p class="sidenote">Why 12 cycles for [HL]? Fetch the opcode, read the byte, write it back: three memory accesses at 4 cycles each.</p>
+
+<h2>The 16-bit versions</h2>
+<table>
+<tr><th>Bits</th><th>Instruction</th><th>Flags</th><th>Cycles</th></tr>
+<tr><td><code>00 rr 0011</code></td><td>INC r16</td><td>all unchanged</td><td>8</td></tr>
+<tr><td><code>00 rr 1011</code></td><td>DEC r16</td><td>all unchanged</td><td>8</td></tr>
+</table>
+<p>The register pair is a new two-bit index, in bits 5–4 (<a href="https://gbdev.io/pandocs/CPU_Instruction_Set.html">Pan Docs: CPU Instruction Set</a>):</p>
+<table>
+<tr><th>rr</th><th>0</th><th>1</th><th>2</th><th>3</th></tr>
+<tr><td>r16</td><td>BC</td><td>DE</td><td>HL</td><td>SP</td></tr>
+</table>
+<p>No flags at all, so <code>DEC BC</code> followed by <code>JR NZ</code> doesn't work as a loop: Z still holds whatever was there before.</p>
+
+<h2>Drill: which flags are on?</h2>
+<p>Do about five. Work out the new value in hex first, and remember what happens to C.</p>
+<div class="task" data-flag-drill="INC DEC"></div>
+
+<h2>Check yourself</h2>
+<div data-quiz="incdec"></div>
+<script>
+window.QUIZZES={incdec:[
+ {q:"B = <code>20</code>. What is B after <code>DEC B</code>?",options:["<code>19</code>","<code>1F</code>","<code>21</code>","<code>10</code>"],answer:1,why:"These are hex digits: the low 0 borrows and becomes F."},
+ {q:"The carry flag is 1 and A = <code>05</code>. After <code>INC A</code>, the carry flag is…",options:["0, as nothing overflowed","0, as INC clears carry","1, as INC sets carry","1, as INC ignores carry"],answer:3,why:"INC and DEC leave C exactly as it was."},
+ {q:"BC = <code>0001</code>. Which flags does <code>DEC BC</code> change?",options:["None","Z only","Z and N","Z, N, H"],answer:0,why:"The 16-bit versions never touch the flags."},
+ {q:"From Lesson 7: at <code>0150</code> the CPU runs <code>20 FC</code> (JR NZ) and Z is 0. Where does PC end up?",options:["<code>014C</code>","<code>0152</code>","<code>014E</code>","<code>024E</code>"],answer:2,why:"PC is 0152 after both fetches, and FC is −4."}
+]};
+</script>
+
+<h2>Your task</h2>
+<div class="task">
+<h3>Extend <code>cpu.odin</code></h3>
+<ol>
+<li>Save the test file below as <code>inc_test.odin</code>. It compiles straight away.</li>
+<li><code>alu_inc(cpu: ^Cpu, v: u8) -&gt; u8</code>: sets Z, N and H, and returns the new value.</li>
+<li><code>alu_dec(cpu: ^Cpu, v: u8) -&gt; u8</code>: the same for DEC.</li>
+<li>One <code>case</code> for the eight INC r8 opcodes and one for the eight DEC r8 opcodes.</li>
+<li><code>get_r16</code> and <code>set_r16</code>, taking an index like <code>get_r8</code> and <code>set_r8</code> do. Then one <code>case</code> each for INC r16 (<code>03 13 23 33</code>) and DEC r16 (<code>0B 1B 2B 3B</code>).</li>
+</ol>
+<p class="sidenote">Hints: these two return a value, unlike your other <code>alu_</code> procs, because the result goes back to any register, not just A. So each 8-bit case is: get, change, set. Which field holds the register, <code>dest</code> or <code>source</code>? Look at the bit pattern.</p>
+</div>
+<pre><code>package gb
+import "core:testing"
+
+// Runs one INC or DEC on register idx, with F already set.
+check_inc_dec :: proc(t: ^testing.T, op, idx, before, f, want, want_f: u8) {
+	prog := [?]u8{op}
+	b := Bus{rom = prog[:]}
+	cpu := Cpu{bus = &amp;b}
+	set_r8(&amp;cpu, idx, before)
+	cpu.r.f = transmute(Flags)f
+	cyc := step(&amp;cpu)
+	got, got_f := get_r8(&amp;cpu, idx), transmute(u8)cpu.r.f
+	testing.expectf(t, got == want, "opcode %02X on %02X: expected %02X, got %02X", op, before, want, got)
+	testing.expectf(t, got_f == want_f, "opcode %02X on %02X: expected ZNHC=%04b, got %04b", op, before, want_f &gt;&gt; 4, got_f &gt;&gt; 4)
+	testing.expectf(t, cyc == 4, "opcode %02X: expected 4 cycles, got %d", op, cyc)
+}
+
+// B C D E H L A, skipping 6, which is [HL]
+REG_INDEXES :: [7]u8{0, 1, 2, 3, 4, 5, 7}
+
+@(test)
+inc_r8 :: proc(t: ^testing.T) {
+	for idx in REG_INDEXES {
+		op := 0x04 | idx &lt;&lt; 3
+		check_inc_dec(t, op, idx, 0x41, 0x00, 0x42, 0x00)
+		check_inc_dec(t, op, idx, 0x41, 0xF0, 0x42, 0x10) // C stays 1
+		check_inc_dec(t, op, idx, 0x1F, 0x00, 0x20, 0x20) // H
+		check_inc_dec(t, op, idx, 0xFF, 0x00, 0x00, 0xA0) // Z and H, C stays 0
+	}
+}
+
+@(test)
+dec_r8 :: proc(t: ^testing.T) {
+	for idx in REG_INDEXES {
+		op := 0x05 | idx &lt;&lt; 3
+		check_inc_dec(t, op, idx, 0x42, 0x00, 0x41, 0x40) // N
+		check_inc_dec(t, op, idx, 0x01, 0x10, 0x00, 0xD0) // Z and N, C stays 1
+		check_inc_dec(t, op, idx, 0x10, 0x00, 0x0F, 0x60) // N and H
+		check_inc_dec(t, op, idx, 0x00, 0x00, 0xFF, 0x60) // N and H, C stays 0
+	}
+}
+
+@(test)
+inc_dec_memory :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x21, 0x00, 0xC0, // LD HL, C000
+		0x36, 0x0F,       // LD [HL], 0F
+		0x34,             // INC [HL]
+		0x34,             // INC [HL]
+		0x35,             // DEC [HL]
+	}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 5)
+	testing.expect_value(t, bus_read(&amp;b, 0xC000), 0x10)
+	testing.expect_value(t, get_hl(&amp;cpu.r), 0xC000)
+	testing.expect_value(t, cyc, 12 + 12 + 3*12)
+}
+
+@(test)
+inc_dec_r16 :: proc(t: ^testing.T) {
+	for rr in u8(0)..&lt;4 {
+		for dec in u8(0)..&lt;2 {
+			prog := [?]u8{0x03 | rr &lt;&lt; 4 | dec &lt;&lt; 3}
+			b := Bus{rom = prog[:]}
+			cpu := Cpu{bus = &amp;b}
+			before: u16 = 0x1300 if dec == 1 else 0x12FF
+			want: u16 = 0x12FF if dec == 1 else 0x1300
+			set_bc(&amp;cpu.r, before if rr == 0 else 0x5555)
+			set_de(&amp;cpu.r, before if rr == 1 else 0x5555)
+			set_hl(&amp;cpu.r, before if rr == 2 else 0x5555)
+			cpu.r.sp = before if rr == 3 else 0x5555
+			cpu.r.f = transmute(Flags)u8(0x90)
+			cyc := step(&amp;cpu)
+			got := [4]u16{get_bc(&amp;cpu.r), get_de(&amp;cpu.r), get_hl(&amp;cpu.r), cpu.r.sp}
+			for v, i in got {
+				expected := want if i == int(rr) else 0x5555
+				testing.expectf(t, v == expected, "opcode %02X, pair %d: expected %04X, got %04X", prog[0], i, expected, v)
+			}
+			testing.expectf(t, transmute(u8)cpu.r.f == 0x90, "opcode %02X changed the flags", prog[0])
+			testing.expectf(t, cyc == 8, "opcode %02X: expected 8 cycles, got %d", prog[0], cyc)
+		}
+	}
+}
+
+@(test)
+short_multiply_loop :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x3E, 0x00, // 0000: LD A, 0
+		0x06, 0x07, // 0002: LD B, 7
+		0x16, 0x06, // 0004: LD D, 6
+		0x80,       // 0006: ADD A, B
+		0x15,       // 0007: DEC D
+		0x20, 0xFC, // 0008: JR NZ, 0006
+	}
+	b: Bus
+	cpu, _ := run(&amp;b, prog[:], 3 + 6*3)
+	testing.expect_value(t, cpu.r.a, 42)
+	testing.expect_value(t, cpu.r.pc, 0x000A)
+}
+
+@(test)
+fill_memory_loop :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x21, 0xFE, 0xC0, // 0000: LD HL, C0FE
+		0x06, 0x04,       // 0003: LD B, 4
+		0x36, 0x42,       // 0005: LD [HL], 42
+		0x23,             // 0007: INC HL
+		0x05,             // 0008: DEC B
+		0x20, 0xFA,       // 0009: JR NZ, 0005
+	}
+	b: Bus
+	cpu, _ := run(&amp;b, prog[:], 2 + 4*4)
+	for addr in u16(0xC0FE)..=0xC101 do testing.expect_value(t, bus_read(&amp;b, addr), 0x42)
+	testing.expect_value(t, bus_read(&amp;b, 0xC102), 0x00)
+	testing.expect_value(t, get_hl(&amp;cpu.r), 0xC102)
+	testing.expect_value(t, cpu.r.pc, 0x000B)
+}</code></pre>
+<p>Go one test at a time: <code>inc_r8</code>, <code>dec_r8</code>, <code>inc_dec_memory</code>, then <code>inc_dec_r16</code>. The two loops should pass once those do. At the end, <code>odin test .</code> should show 42 passing tests, and your CPU will handle 173 opcodes.</p>
+
+<h2>Read next</h2>
+<p><strong>Primary source:</strong> <a href="https://rgbds.gbdev.io/docs/gbz80.7">RGBDS: CPU instruction reference</a>. Compare the entries for <code>INC r8</code> and <code>INC r16</code>, and check what each says about flags. The <a href="../reference/flags.html">flags sheet</a> has the short version.</p>
+
+<div class="callout ask"><strong>Stuck or curious?</strong> Ask me anything, or say "check it" after any step. Next time: the remaining loads, which move data between A and memory, including one that writes a byte and moves HL in a single instruction.</div>
+
+<nav class="course"><a href="0007-conditional-jumps.html">← Lesson 7: conditional jumps</a><a href="../reference/flags.html">Flags sheet</a><a href="0009-loads-through-memory.html">Lesson 9: loads through memory →</a></nav>
+</main></body></html>

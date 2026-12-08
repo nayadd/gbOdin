@@ -1,0 +1,143 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lesson 4 · Decoding by bit patterns</title>
+<link rel="stylesheet" href="../assets/style.css"><script src="../assets/quiz.js"></script><script src="../assets/decode-drill.js"></script></head><body><main>
+<div class="kicker">Lesson 4 · Milestone: Tetris</div>
+<h1>63 instructions from one line of bits</h1>
+<p class="lede">An opcode isn't a random number. Its bits say which registers to use. Read them, and one small piece of code covers a quarter of the opcode table. About 25 minutes.</p>
+
+<h2>The pattern</h2>
+<p>Here are four opcodes from the <code>40–7F</code> block, split into groups of 2, 3 and 3 bits:</p>
+<table>
+<tr><th>Opcode</th><th>Bits</th><th>Instruction</th></tr>
+<tr><td><code>41</code></td><td><code>01 000 001</code></td><td>LD B, C</td></tr>
+<tr><td><code>42</code></td><td><code>01 000 010</code></td><td>LD B, D</td></tr>
+<tr><td><code>48</code></td><td><code>01 001 000</code></td><td>LD C, B</td></tr>
+<tr><td><code>50</code></td><td><code>01 010 000</code></td><td>LD D, B</td></tr>
+</table>
+<p>The first group, <code>01</code>, means "8-bit load". The middle group is the <strong>destination</strong> and the last is the <strong>source</strong>. Both use the same numbering, called <strong>r8</strong> (<a href="https://gbdev.io/pandocs/CPU_Instruction_Set.html">Pan Docs: CPU Instruction Set</a>):</p>
+<table>
+<tr><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th></tr>
+<tr><td>B</td><td>C</td><td>D</td><td>E</td><td>H</td><td>L</td><td>[HL]</td><td>A</td></tr>
+</table>
+
+<h3>Index 6 is memory</h3>
+<p><code>[HL]</code> isn't a register. It's the byte in memory at the address held in HL, like dereferencing a pointer. It goes through the bus, so it costs an extra 4 T-cycles: <code>LD B, C</code> takes 4, and <code>LD B, [HL]</code> takes 8.</p>
+
+<h3>One exception</h3>
+<p>By the pattern, <code>76</code> would be <code>LD [HL], [HL]</code>. The hardware uses that opcode for <strong>HALT</strong> instead, which pauses the CPU until an interrupt. For now you'll only record that it happened.</p>
+
+<h3>The same index, elsewhere</h3>
+<p>You've already written two members of another family: <code>06</code> is <code>00 000 110</code> and <code>3E</code> is <code>00 111 110</code>. The pattern <code>00 ddd 110</code> is <code>LD r8, n8</code>. It takes 8 T-cycles, or 12 when the destination is <code>[HL]</code>.</p>
+
+<h2>Drill: decode by hand</h2>
+<p>Do about five, using the r8 table only when you need it.</p>
+<div class="task" data-decode-drill></div>
+
+<h2>Check yourself</h2>
+<div data-quiz="bits"></div>
+<script>
+window.QUIZZES={bits:[
+ {q:"Which expression extracts the destination index?",options:["<code>(op &gt;&gt; 5) &amp; 7</code>","<code>(op &gt;&gt; 3) &amp; 7</code>","<code>(op &gt;&gt; 3) &amp; 3</code>","<code>(op &gt;&gt; 0) &amp; 7</code>"],answer:1,why:"The destination is bits 5–3: shift them down by 3, then keep three bits."},
+ {q:"HL = <code>0xC000</code>. What does <code>LD A, [HL]</code> put in A?",options:["the high byte of HL","the low byte of HL","the byte at 0x00C0","the byte at 0xC000"],answer:3,why:"The brackets mean memory access: HL is the address."},
+ {q:"How many T-cycles does <code>LD [HL], n8</code> take?",options:["12","16","08","04"],answer:0,why:"Three memory accesses at 4 each: fetch the opcode, fetch n8, write to [HL]."},
+ {q:"From Lesson 3: <code>LD B, n8</code> sits at <code>0x0200</code>. Where is PC once it finishes?",options:["<code>0x0200</code>","<code>0x0201</code>","<code>0x0202</code>","<code>0x0203</code>"],answer:2,why:"Two bytes: the opcode and its immediate. PC ends on the next instruction."}
+]};
+</script>
+
+<h2>Your task</h2>
+<div class="task">
+<h3>Extend <code>cpu.odin</code></h3>
+<ol>
+<li><code>get_r8(cpu: ^Cpu, idx: u8) -&gt; u8</code> and <code>set_r8(cpu: ^Cpu, idx: u8, v: u8)</code>. Each is a <code>switch</code> over 0–7, and index 6 goes through the bus.</li>
+<li>Add <code>halted: bool</code> to <code>Cpu</code>. Opcode <code>76</code> sets it and returns 4.</li>
+<li>Handle the rest of <code>40–7F</code> in a single <code>case</code>.</li>
+<li>Replace your <code>06</code> and <code>3E</code> cases with one <code>case</code> covering all eight <code>LD r8, n8</code> opcodes.</li>
+</ol>
+<p class="sidenote">Hints: a <code>case</code> can list several values and ranges, separated by commas: <code>case 0x10, 0x20..=0x2F:</code>. Use that to leave a gap at <code>76</code>. For the eight immediate loads, work out the opcodes from the pattern, then check them against the <a href="https://gbdev.io/gb-opcodes/optables/">opcode table</a>.</p>
+</div>
+<p>Save this as <code>ld_test.odin</code>. It reuses <code>run</code> from <code>step_test.odin</code>:</p>
+<pre><code>package gb
+import "core:testing"
+
+@(test)
+r8_index_order :: proc(t: ^testing.T) {
+	b: Bus
+	cpu := Cpu{bus = &amp;b}
+	cpu.r.b = 1; cpu.r.c = 2; cpu.r.d = 3; cpu.r.e = 4
+	cpu.r.h = 0xC0; cpu.r.l = 0x10; cpu.r.a = 7
+	bus_write(&amp;b, 0xC010, 0x99)
+	expected := [8]u8{1, 2, 3, 4, 0xC0, 0x10, 0x99, 7}
+	for want, i in expected {
+		testing.expect_value(t, get_r8(&amp;cpu, u8(i)), want)
+	}
+}
+
+@(test)
+ld_every_r8_n8 :: proc(t: ^testing.T) {
+	// B=1 C=2 D=3 E=4 H=C0 L=10 A=7, then [HL]=99
+	prog := [?]u8{0x06, 1, 0x0E, 2, 0x16, 3, 0x1E, 4, 0x26, 0xC0, 0x2E, 0x10, 0x3E, 7, 0x36, 0x99}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 8)
+	testing.expect_value(t, get_bc(&amp;cpu.r), 0x0102)
+	testing.expect_value(t, get_de(&amp;cpu.r), 0x0304)
+	testing.expect_value(t, get_hl(&amp;cpu.r), 0xC010)
+	testing.expect_value(t, cpu.r.a, 7)
+	testing.expect_value(t, bus_read(&amp;b, 0xC010), 0x99)
+	testing.expect_value(t, cyc, 7*8 + 12)
+}
+
+@(test)
+ld_register_to_register :: proc(t: ^testing.T) {
+	// LD A,42   LD B,A   LD E,B
+	prog := [?]u8{0x3E, 0x42, 0x47, 0x58}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 3)
+	testing.expect_value(t, cpu.r.b, 0x42)
+	testing.expect_value(t, cpu.r.e, 0x42)
+	testing.expect_value(t, cyc, 8 + 4 + 4)
+}
+
+@(test)
+ld_through_memory :: proc(t: ^testing.T) {
+	// LD HL,C123   LD A,55   LD [HL],A   LD D,[HL]
+	prog := [?]u8{0x21, 0x23, 0xC1, 0x3E, 0x55, 0x77, 0x56}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 4)
+	testing.expect_value(t, bus_read(&amp;b, 0xC123), 0x55)
+	testing.expect_value(t, cpu.r.d, 0x55)
+	testing.expect_value(t, cyc, 12 + 8 + 8 + 8)
+}
+
+@(test)
+halt_is_not_a_load :: proc(t: ^testing.T) {
+	prog := [?]u8{0x76}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 1)
+	testing.expect(t, cpu.halted)
+	testing.expect_value(t, cyc, 4)
+}
+
+@(test)
+whole_block_is_covered :: proc(t: ^testing.T) {
+	// Every opcode from 40 to 7F except HALT, back to back.
+	prog: [63]u8
+	n := 0
+	for op in 0x40..=0x7F {
+		if op == 0x76 do continue
+		prog[n] = u8(op)
+		n += 1
+	}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 63)
+	testing.expect_value(t, cpu.r.pc, 63)
+	testing.expect(t, !cpu.halted)
+	testing.expect_value(t, cyc, 49*4 + 14*8)
+}</code></pre>
+<p>Run <code>odin test .</code> and aim for 18 passing tests. Your Lesson 3 tests still cover <code>06</code> and <code>3E</code>, so they'll tell you if replacing those cases broke anything.</p>
+
+<h2>Read next</h2>
+<p><strong>Primary source:</strong> <a href="https://gbdev.io/pandocs/CPU_Instruction_Set.html">Pan Docs: CPU Instruction Set</a>. Read the operand table at the top and Block 1, then look at Block 2. Which part of it can you already decode?</p>
+
+<div class="callout ask"><strong>Stuck or curious?</strong> Ask me anything, or say "check it" after any step and I'll run the tests. Next up is arithmetic, where the flags finally get used.</div>
+
+<nav class="course"><a href="0003-fetch-decode-execute.html">← Lesson 3: fetch–decode–execute</a><a href="../reference/opcode-decoding.html">Decoding sheet</a><a href="0005-arithmetic-and-flags.html">Lesson 5: arithmetic and flags →</a></nav>
+</main></body></html>

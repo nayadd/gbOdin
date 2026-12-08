@@ -1,0 +1,193 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lesson 10 · The stack</title>
+<link rel="stylesheet" href="../assets/style.css"><script src="../assets/quiz.js"></script><script src="../assets/stack-walk.js"></script></head><body><main>
+<div class="kicker">Lesson 10 · Milestone: Tetris</div>
+<h1>There and back again</h1>
+<p class="lede">Two small procs, <code>push16</code> and <code>pop16</code>, give your CPU functions. Once you have them, every opcode today is a line or two. About 25 minutes.</p>
+
+<h2>The stack in Ruby</h2>
+<p>The Game Boy has no <code>Array</code>, so its stack is ordinary memory plus one number: <strong>SP</strong>, the address of the top item. Pretend for a moment that each slot in <code>mem</code> holds a whole 16-bit value:</p>
+<pre><code>def push(value)
+  sp -= 2            # make room
+  mem[sp] = value    # write it there
+end
+
+def pop
+  value = mem[sp]    # read the top
+  sp += 2            # give the room back
+  value
+end</code></pre>
+<p>Two things differ from a Ruby array:</p>
+<ul>
+<li><strong>It grows downward.</strong> Pushing makes SP <em>smaller</em>.</li>
+<li><strong>It moves by 2</strong>, because every item is 16 bits: two bytes.</li>
+</ul>
+<p>It's Lesson 9 again. SP is an address, saying <em>where</em>. The value is <em>what's there</em>.</p>
+
+<h2>Calling a function</h2>
+<p>You worked this out already. In the same Ruby:</p>
+<pre><code># CALL 0200
+target = fetch16     # PC is now at the next instruction
+push(pc)             # so this is the way back
+pc = target
+
+# RET
+pc = pop</code></pre>
+
+<h2>Walk through it</h2>
+<p>Four instructions, starting with SP at <code>E000</code>. Type where SP and PC end up, and watch the memory change.</p>
+<div class="task" data-stack-walk></div>
+
+<h2>Today's opcodes</h2>
+<table>
+<tr><th></th><th>BC</th><th>DE</th><th>HL</th><th>AF</th><th>Cycles</th></tr>
+<tr><td>PUSH</td><td><code>C5</code></td><td><code>D5</code></td><td><code>E5</code></td><td><code>F5</code></td><td>16</td></tr>
+<tr><td>POP</td><td><code>C1</code></td><td><code>D1</code></td><td><code>E1</code></td><td><code>F1</code></td><td>12</td></tr>
+</table>
+<table>
+<tr><th>Opcode</th><th>Instruction</th><th>Cycles</th></tr>
+<tr><td><code>CD</code></td><td>CALL a16</td><td>24</td></tr>
+<tr><td><code>C9</code></td><td>RET</td><td>16</td></tr>
+</table>
+<p><strong>The trap:</strong> the fourth pair is <strong>AF</strong> this time, not SP, so <code>get_r16</code> and <code>set_r16</code> don't fit. The simplest way is one short case per opcode, using <code>get_bc</code>, <code>set_bc</code> and friends from Lesson 1.</p>
+<p class="sidenote">Functions use PUSH and POP to borrow registers: push BC at the start, use it freely, pop it at the end. Cycle counts are from the <a href="https://gbdev.io/gb-opcodes/optables/">opcode table</a>.</p>
+
+<h2>Check yourself</h2>
+<div data-quiz="stack"></div>
+<script>
+window.QUIZZES={stack:[
+ {q:"SP = <code>DFFE</code>. Where is SP after <code>PUSH DE</code>?",options:["<code>E000</code>","<code>DFFD</code>","<code>DFFC</code>","<code>DFFF</code>"],answer:2,why:"The stack grows downward, 2 bytes at a time."},
+ {q:"<code>CALL 0300</code> is at <code>0150</code>. Which address does it push?",options:["<code>0153</code>","<code>0150</code>","<code>0300</code>","<code>0151</code>"],answer:0,why:"CALL is 3 bytes long, so the next instruction is at 0153."},
+ {q:"The CPU runs <code>PUSH BC</code>, <code>PUSH DE</code>, <code>POP HL</code>. What is in HL?",options:["The value of BC","The value of SP","The value of HL","The value of DE"],answer:3,why:"DE was pushed last, so it comes off first."},
+ {q:"From Lesson 9: in <code>LD A, [a16]</code>, where does the address come from?",options:["A register, with <code>get_r16</code>","The program, with <code>fetch16</code>","The program, with <code>fetch8</code>","A register, with <code>get_hl</code>"],answer:1,why:"a16 is written in the program, in the two bytes after the opcode."}
+]};
+</script>
+
+<h2>Your task</h2>
+<div class="task">
+<h3>Extend <code>cpu.odin</code></h3>
+<ol>
+<li>Save the test file below as <code>stack_test.odin</code>. It compiles straight away.</li>
+<li><code>push16(cpu: ^Cpu, v: u16)</code>: move SP down by 2, then write the value there.</li>
+<li><code>C5</code>: push BC. Run <code>push_writes_memory</code>.</li>
+<li><code>pop16(cpu: ^Cpu) -&gt; u16</code>: read the value at SP, move SP up by 2, and return the value.</li>
+<li>The other PUSH opcodes and the four POPs.</li>
+<li><code>CD</code> and <code>C9</code>.</li>
+</ol>
+<p class="sidenote">Hint: you wrote <code>bus_read16</code> and <code>bus_write16</code> in Lesson 2. They handle both bytes for you, low byte first.</p>
+</div>
+<pre><code>package gb
+import "core:testing"
+
+@(test)
+push_writes_memory :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x31, 0x00, 0xE0, // LD SP, E000
+		0x01, 0x34, 0x12, // LD BC, 1234
+		0xC5,             // PUSH BC
+	}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 3)
+	testing.expect_value(t, cpu.r.sp, 0xDFFE)
+	testing.expect_value(t, bus_read(&amp;b, 0xDFFF), 0x12)
+	testing.expect_value(t, bus_read(&amp;b, 0xDFFE), 0x34)
+	testing.expect_value(t, get_bc(&amp;cpu.r), 0x1234)
+	testing.expect_value(t, cyc, 12 + 12 + 16)
+}
+
+@(test)
+push_pop_swaps :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x31, 0x00, 0xE0, // LD SP, E000
+		0x01, 0x11, 0x11, // LD BC, 1111
+		0x11, 0x22, 0x22, // LD DE, 2222
+		0xC5,             // PUSH BC
+		0xD5,             // PUSH DE
+		0xC1,             // POP BC
+		0xD1,             // POP DE
+	}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 7)
+	testing.expect_value(t, get_bc(&amp;cpu.r), 0x2222)
+	testing.expect_value(t, get_de(&amp;cpu.r), 0x1111)
+	testing.expect_value(t, cpu.r.sp, 0xE000)
+	testing.expect_value(t, cyc, 3*12 + 2*16 + 2*12)
+}
+
+@(test)
+push_pop_hl_and_af :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x31, 0x00, 0xE0, // LD SP, E000
+		0x21, 0xFF, 0x12, // LD HL, 12FF
+		0xE5,             // PUSH HL
+		0xF1,             // POP AF: the low 4 bits of F stay 0
+		0xF5,             // PUSH AF
+		0xE1,             // POP HL
+	}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 6)
+	testing.expect_value(t, get_af(&amp;cpu.r), 0x12F0)
+	testing.expect_value(t, get_hl(&amp;cpu.r), 0x12F0)
+	testing.expect_value(t, cpu.r.sp, 0xE000)
+	testing.expect_value(t, cyc, 2*12 + 2*16 + 2*12)
+}
+
+CALL_PROGRAM :: [?]u8{
+	0x31, 0x00, 0xE0, // 0000: LD SP, E000
+	0xCD, 0x08, 0x00, // 0003: CALL 0008
+	0x3C,             // 0006: INC A
+	0x76,             // 0007: HALT
+	0x3E, 0x41,       // 0008: LD A, 41   (the function)
+	0xC9,             // 000A: RET
+}
+
+@(test)
+call_saves_return_address :: proc(t: ^testing.T) {
+	prog := CALL_PROGRAM
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 2)
+	testing.expect_value(t, cpu.r.pc, 0x0008)
+	testing.expect_value(t, cpu.r.sp, 0xDFFE)
+	testing.expect_value(t, bus_read16(&amp;b, 0xDFFE), 0x0006)
+	testing.expect_value(t, cyc, 12 + 24)
+}
+
+@(test)
+call_and_return :: proc(t: ^testing.T) {
+	prog := CALL_PROGRAM
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 5)
+	testing.expect_value(t, cpu.r.a, 0x42)
+	testing.expect_value(t, cpu.r.pc, 0x0007)
+	testing.expect_value(t, cpu.r.sp, 0xE000)
+	testing.expect_value(t, cyc, 12 + 24 + 8 + 16 + 4)
+}
+
+@(test)
+nested_calls :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x31, 0x00, 0xE0, // 0000: LD SP, E000
+		0xCD, 0x07, 0x00, // 0003: CALL draw
+		0x76,             // 0006: HALT
+		0x04,             // 0007: draw:  INC B
+		0xCD, 0x0D, 0x00, // 0008:        CALL clear
+		0x04,             // 000B:        INC B
+		0xC9,             // 000C:        RET
+		0x0E, 0x05,       // 000D: clear: LD C, 5
+		0xC9,             // 000F:        RET
+	}
+	b: Bus
+	cpu, _ := run(&amp;b, prog[:], 8)
+	testing.expect_value(t, cpu.r.b, 2)
+	testing.expect_value(t, cpu.r.c, 5)
+	testing.expect_value(t, cpu.r.pc, 0x0006)
+	testing.expect_value(t, cpu.r.sp, 0xE000)
+}</code></pre>
+<p>Go one test at a time: <code>push_writes_memory</code>, <code>push_pop_swaps</code>, <code>push_pop_hl_and_af</code>, <code>call_saves_return_address</code>, <code>call_and_return</code>, then <code>nested_calls</code>. At the end, <code>odin test .</code> should show 54 passing tests, and your CPU will handle 199 opcodes.</p>
+
+<h2>Read next</h2>
+<p><strong>Primary source:</strong> <a href="https://rgbds.gbdev.io/docs/gbz80.7">RGBDS: CPU instruction reference</a>. Read the entries for <code>PUSH r16</code> and <code>CALL n16</code>. They describe the push one byte at a time. Check that it ends up the same as yours.</p>
+
+<div class="callout ask"><strong>Stuck or curious?</strong> Ask me anything, or say "check it" after any step. Next time: calls and returns that check a condition first, which combine today's procs with your <code>check_cond</code>.</div>
+
+<nav class="course"><a href="0009-loads-through-memory.html">← Lesson 9: loads through memory</a><a href="../reference/opcode-decoding.html">Decoding sheet</a><a href="0011-conditional-calls.html">Lesson 11: conditional calls →</a></nav>
+</main></body></html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Opcode decoding · Game Boy in Odin</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<div class="kicker">Reference</div><h1>Opcode decoding</h1>
+<p class="lede">How SM83 opcodes pack their operands into bits. Source: <a href="https://gbdev.io/pandocs/CPU_Instruction_Set.html">Pan Docs: CPU Instruction Set</a>.</p>
+<h2>The r8 index</h2>
+<table>
+<tr><th>Bits</th><th>000</th><th>001</th><th>010</th><th>011</th><th>100</th><th>101</th><th>110</th><th>111</th></tr>
+<tr><td>Index</td><td>0</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td></tr>
+<tr><td>r8</td><td>B</td><td>C</td><td>D</td><td>E</td><td>H</td><td>L</td><td>[HL]</td><td>A</td></tr>
+</table>
+<h2>The r16, r16mem and r16stk indexes (rr)</h2>
+<table>
+<tr><th>rr</th><th>0</th><th>1</th><th>2</th><th>3</th></tr>
+<tr><td>r16</td><td>BC</td><td>DE</td><td>HL</td><td>SP</td></tr>
+<tr><td>r16mem</td><td>[BC]</td><td>[DE]</td><td>[HL+]</td><td>[HL-]</td></tr>
+<tr><td>r16stk</td><td>BC</td><td>DE</td><td>HL</td><td>AF</td></tr>
+</table>
+<h2>Patterns so far</h2>
+<table>
+<tr><th>Bits</th><th>Instruction</th><th>T-cycles</th><th>With [HL]</th></tr>
+<tr><td><code>01 ddd sss</code></td><td>LD r8, r8</td><td>4</td><td>8</td></tr>
+<tr><td><code>00 ddd 110</code></td><td>LD r8, n8</td><td>8</td><td>12</td></tr>
+<tr><td><code>10 ooo sss</code></td><td>Operation on A and r8</td><td>4</td><td>8</td></tr>
+<tr><td><code>00 ddd 100</code></td><td>INC r8</td><td>4</td><td>12</td></tr>
+<tr><td><code>00 ddd 101</code></td><td>DEC r8</td><td>4</td><td>12</td></tr>
+<tr><td><code>00 rr 0001</code></td><td>LD r16, n16</td><td>12</td><td>–</td></tr>
+<tr><td><code>00 rr 0010</code></td><td>LD [r16mem], A</td><td>8</td><td>–</td></tr>
+<tr><td><code>00 rr 1010</code></td><td>LD A, [r16mem]</td><td>8</td><td>–</td></tr>
+<tr><td><code>00 rr 0011</code></td><td>INC r16</td><td>8</td><td>–</td></tr>
+<tr><td><code>00 rr 1011</code></td><td>DEC r16</td><td>8</td><td>–</td></tr>
+<tr><td><code>01 110 110</code></td><td>HALT (<code>76</code>), the exception</td><td>4</td><td>–</td></tr>
+</table>
+<h2>Loads with their own address</h2>
+<table>
+<tr><th>Write A</th><th>Read into A</th><th>Address</th><th>T-cycles</th></tr>
+<tr><td><code>EA</code></td><td><code>FA</code></td><td>a16</td><td>16</td></tr>
+<tr><td><code>E0</code></td><td><code>F0</code></td><td><code>FF00</code> + a8 (unsigned)</td><td>12</td></tr>
+<tr><td><code>E2</code></td><td><code>F2</code></td><td><code>FF00</code> + C</td><td>8</td></tr>
+</table>
+<h2>The stack</h2>
+<table>
+<tr><th>Bits</th><th>Instruction</th><th>T-cycles</th></tr>
+<tr><td><code>11 rr 0101</code></td><td>PUSH r16stk</td><td>16</td></tr>
+<tr><td><code>11 rr 0001</code></td><td>POP r16stk</td><td>12</td></tr>
+<tr><td><code>11 001 101</code></td><td>CALL a16 (<code>CD</code>)</td><td>24</td></tr>
+<tr><td><code>11 001 001</code></td><td>RET (<code>C9</code>)</td><td>16</td></tr>
+<tr><td><code>11 ttt 111</code></td><td>RST (goes to ttt × 8)</td><td>16</td></tr>
+</table>
+<h2>Jumps and conditions (cc)</h2>
+<table>
+<tr><th>cc</th><th>0</th><th>1</th><th>2</th><th>3</th></tr>
+<tr><td>Condition</td><td>NZ</td><td>Z</td><td>NC</td><td>C</td></tr>
+</table>
+<table>
+<tr><th>Bits</th><th>Instruction</th><th>If it jumps</th><th>If not</th></tr>
+<tr><td><code>00 011 000</code></td><td>JR e8</td><td>12</td><td>–</td></tr>
+<tr><td><code>00 1cc 000</code></td><td>JR cc, e8</td><td>12</td><td>8</td></tr>
+<tr><td><code>11 000 011</code></td><td>JP a16</td><td>16</td><td>–</td></tr>
+<tr><td><code>11 0cc 010</code></td><td>JP cc, a16</td><td>16</td><td>12</td></tr>
+<tr><td><code>11 0cc 100</code></td><td>CALL cc, a16</td><td>24</td><td>12</td></tr>
+<tr><td><code>11 0cc 000</code></td><td>RET cc</td><td>20</td><td>8</td></tr>
+</table>
+<h2>The operation index (ooo)</h2>
+<table>
+<tr><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th></tr>
+<tr><td>ADD</td><td>ADC</td><td>SUB</td><td>SBC</td><td>AND</td><td>XOR</td><td>OR</td><td>CP</td></tr>
+</table>
+<h2>Extracting the fields</h2>
+<pre><code>ddd = (op &gt;&gt; 3) &amp; 7     // bits 5–3 (same for ooo)
+sss = op &amp; 7            // bits 2–0
+cc  = (op &gt;&gt; 3) &amp; 3     // bits 4–3
+rr  = (op &gt;&gt; 4) &amp; 3     // bits 5–4</code></pre>
+</main></body></html>

@@ -1,0 +1,21 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Memory map · Game Boy in Odin</title><link rel="stylesheet" href="../assets/style.css"></head><body><main>
+<div class="kicker">Reference</div><h1>DMG memory map</h1>
+<p class="lede">Every address the CPU can reach (16-bit, 0x0000–0xFFFF). Source: <a href="https://gbdev.io/pandocs/Memory_Map.html">Pan Docs: Memory Map</a>.</p>
+<table>
+<tr><th>Range</th><th>Size</th><th>What</th><th>Notes</th></tr>
+<tr><td><code>0000–3FFF</code></td><td>16 KiB</td><td>ROM bank 00</td><td>Fixed. Cartridge header at <code>0100–014F</code>.</td></tr>
+<tr><td><code>4000–7FFF</code></td><td>16 KiB</td><td>ROM bank 01–NN</td><td>Switchable via an MBC. Tetris has no MBC: it's just bank 1.</td></tr>
+<tr><td><code>8000–9FFF</code></td><td>8 KiB</td><td>VRAM</td><td>Tile data and tile maps.</td></tr>
+<tr><td><code>A000–BFFF</code></td><td>8 KiB</td><td>External RAM</td><td>On the cartridge, if any (save games).</td></tr>
+<tr><td><code>C000–DFFF</code></td><td>8 KiB</td><td>Work RAM (WRAM)</td><td></td></tr>
+<tr><td><code>E000–FDFF</code></td><td>~7.5 KiB</td><td>Echo RAM</td><td>Mirror of <code>C000–DDFF</code>. Nintendo said not to use it.</td></tr>
+<tr><td><code>FE00–FE9F</code></td><td>160 B</td><td>OAM</td><td>Sprite attributes.</td></tr>
+<tr><td><code>FEA0–FEFF</code></td><td>96 B</td><td>Not usable</td><td>We read 0xFF and ignore writes (a simplification).</td></tr>
+<tr><td><code>FF00–FF7F</code></td><td>128 B</td><td>I/O registers</td><td>Joypad, serial, timer, LCD, sound…</td></tr>
+<tr><td><code>FF80–FFFE</code></td><td>127 B</td><td>High RAM (HRAM)</td><td></td></tr>
+<tr><td><code>FFFF</code></td><td>1 B</td><td>IE</td><td>Interrupt Enable register.</td></tr>
+</table>
+<h2>Little-endian 16-bit access</h2>
+<pre><code>read16(addr)  = lo: read(addr),  hi: read(addr + 1)
+write16(addr, v): write(addr, low byte), write(addr + 1, high byte)</code></pre>
+</main></body></html>
