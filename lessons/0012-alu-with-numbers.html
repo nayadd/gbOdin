@@ -1,0 +1,138 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lesson 12 · ALU with numbers</title>
+<link rel="stylesheet" href="../assets/style.css"><script src="../assets/quiz.js"></script><script src="../assets/flag-drill.js"></script></head><body><main>
+<div class="kicker">Lesson 12 · Milestone: Tetris</div>
+<h1>Just add five</h1>
+<p class="lede">Eight new opcodes that reuse the eight ALU procs you already have, and one odd little jump. About 15 minutes.</p>
+
+<h2>Warm up: flags</h2>
+<p>You wrote the ALU a few lessons ago. Get three right to bring it back.</p>
+<div class="task" data-flag-drill="ADD SUB ADC SBC"></div>
+
+<h2>A number from the program</h2>
+<p>You worked this one out already:</p>
+<pre><code>add(b)         # ADD A, B     the value is in a register
+add(fetch8)    # ADD A, 5     the value is in the program</code></pre>
+<p>In memory, <code>ADD A, 5</code> is two bytes: <code>C6 05</code>. The manuals write it as <code>ADD A, n8</code>, where <strong>n8</strong> means "the 8-bit number after the opcode".</p>
+<p>The flags work exactly as before, because your <code>alu_</code> procs set them. They don't know where the number came from.</p>
+
+<h2>The opcodes</h2>
+<table>
+<tr><th>Opcode</th><td><code>C6</code></td><td><code>CE</code></td><td><code>D6</code></td><td><code>DE</code></td><td><code>E6</code></td><td><code>EE</code></td><td><code>F6</code></td><td><code>FE</code></td></tr>
+<tr><th>Operation</th><td>ADD</td><td>ADC</td><td>SUB</td><td>SBC</td><td>AND</td><td>XOR</td><td>OR</td><td>CP</td></tr>
+</table>
+<p>All eight take 8 cycles: 4 for the opcode and 4 for the number.</p>
+<p class="sidenote">The operations are in the same order as in the <code>80–BF</code> block. Cycle counts are from the <a href="https://gbdev.io/gb-opcodes/optables/">opcode table</a>.</p>
+
+<h2>Why games need CP n8</h2>
+<p><code>CP</code> subtracts without keeping the result, so Z comes on when the two values are equal. Followed by a conditional jump, it's an <code>if</code>. Many games use these three lines to wait until the screen has been drawn:</p>
+<pre><code>wait: LDH A, [44]    # which line is being drawn?
+      CP 90          # is it line 144 (hex 90)?
+      JR NZ, wait    # not yet: look again</code></pre>
+<p>With today's opcodes, your CPU can run that loop. The line number itself will come from the PPU, which we'll build later.</p>
+
+<h2>JP HL: the odd one</h2>
+<p>One more jump, opcode <code>E9</code>:</p>
+<pre><code># JP HL
+pc = hl</code></pre>
+<p><strong>The trap:</strong> some older manuals write it <code>JP [HL]</code> or <code>JP (HL)</code>, which looks like a memory read. It isn't. HL already holds the address to go to, so nothing is read from memory. That's why it takes only 4 cycles.</p>
+
+<h2>Check yourself</h2>
+<div data-quiz="n8"></div>
+<script>
+window.QUIZZES={n8:[
+ {q:"<code>SUB A, 5</code> is at <code>0150</code>. Where is PC afterwards?",options:["<code>0151</code>","<code>0153</code>","<code>0155</code>","<code>0152</code>"],answer:3,why:"One byte for the opcode and one for the number."},
+ {q:"A = <code>90</code>. What is in A after <code>CP 90</code>?",options:["<code>00</code>","<code>90</code>","<code>FF</code>","<code>01</code>"],answer:1,why:"CP only sets the flags. A keeps its value, and Z is on."},
+ {q:"HL = <code>0200</code>, and the bytes at <code>0200</code> are <code>50 01</code>. Where does <code>JP HL</code> go?",options:["<code>0200</code>","<code>0150</code>","<code>5001</code>","<code>0201</code>"],answer:0,why:"PC becomes HL itself. The bytes there are the next instruction, not an address."},
+ {q:"From Lesson 11: <code>CALL Z</code> runs with Z off. How many bytes does the CPU read?",options:["None","One","Three","Two"],answer:2,why:"The opcode and both address bytes. An instruction's own bytes are always fetched."}
+]};
+</script>
+
+<h2>Your task</h2>
+<div class="task">
+<h3>Extend <code>cpu.odin</code></h3>
+<ol>
+<li>Save the test file below as <code>n8_test.odin</code>. It compiles straight away.</li>
+<li><code>C6</code>: <code>ADD A, n8</code>. Run <code>add_n8</code>.</li>
+<li>The other seven. Run <code>alu_n8_all</code>, then <code>alphabet_loop</code>.</li>
+<li><code>E9</code>: <code>JP HL</code>. Run <code>jp_hl</code>.</li>
+</ol>
+<p class="sidenote">Hint: one short case per opcode is fine. Each looks like its register version, with a different value in the brackets.</p>
+</div>
+<pre><code>package gb
+import "core:testing"
+
+// Runs one "op n8" with A = 3C, n8 = 0F and the carry flag on.
+check_n8 :: proc(t: ^testing.T, op, want_a, want_f: u8) {
+	prog := [?]u8{op, 0x0F}
+	b := Bus{rom = prog[:]}
+	cpu := Cpu{bus = &amp;b}
+	cpu.r.a = 0x3C
+	cpu.r.f = transmute(Flags)u8(0x10)
+	cyc := step(&amp;cpu)
+	f := transmute(u8)cpu.r.f
+	testing.expectf(t, cpu.r.a == want_a, "opcode %02X: expected A=%02X, got %02X", op, want_a, cpu.r.a)
+	testing.expectf(t, f == want_f, "opcode %02X: expected ZNHC=%04b, got %04b", op, want_f &gt;&gt; 4, f &gt;&gt; 4)
+	testing.expectf(t, cpu.r.pc == 2, "opcode %02X: expected PC=0002, got %04X", op, cpu.r.pc)
+	testing.expectf(t, cyc == 8, "opcode %02X: expected 8 cycles, got %d", op, cyc)
+}
+
+@(test)
+add_n8 :: proc(t: ^testing.T) {
+	check_n8(t, 0xC6, 0x4B, 0x20) // H
+}
+
+@(test)
+alu_n8_all :: proc(t: ^testing.T) {
+	check_n8(t, 0xC6, 0x4B, 0x20) // ADD: H
+	check_n8(t, 0xCE, 0x4C, 0x20) // ADC: H
+	check_n8(t, 0xD6, 0x2D, 0x60) // SUB: N H
+	check_n8(t, 0xDE, 0x2C, 0x60) // SBC: N H
+	check_n8(t, 0xE6, 0x0C, 0x20) // AND: H
+	check_n8(t, 0xEE, 0x33, 0x00) // XOR
+	check_n8(t, 0xF6, 0x3F, 0x00) // OR
+	check_n8(t, 0xFE, 0x3C, 0x60) // CP: N H, and A is unchanged
+}
+
+@(test)
+alphabet_loop :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x21, 0x00, 0xC0, // 0000: LD HL, C000
+		0x3E, 0x41,       // 0003: LD A, 41      ('A')
+		0x22,             // 0005: loop: LD [HL+], A
+		0x3C,             // 0006:       INC A
+		0xFE, 0x5B,       // 0007:       CP 5B   (one past 'Z')
+		0x20, 0xFA,       // 0009:       JR NZ, loop
+		0x76,             // 000B: HALT
+	}
+	b: Bus
+	cpu, _ := run(&amp;b, prog[:], 2 + 26*4 + 1)
+	testing.expect(t, cpu.halted)
+	testing.expect_value(t, get_hl(&amp;cpu.r), 0xC01A)
+	for i in 0..&lt;26 {
+		testing.expect_value(t, bus_read(&amp;b, u16(0xC000 + i)), u8('A' + i))
+	}
+}
+
+@(test)
+jp_hl :: proc(t: ^testing.T) {
+	rom: [0x300]u8
+	rom[0x000] = 0xE9 // JP HL
+	rom[0x200] = 0x50 // not an address: JP HL must not read this
+	rom[0x201] = 0x01
+	b := Bus{rom = rom[:]}
+	cpu := Cpu{bus = &amp;b}
+	set_hl(&amp;cpu.r, 0x0200)
+	cyc := step(&amp;cpu)
+	testing.expect_value(t, cpu.r.pc, 0x0200)
+	testing.expect_value(t, get_hl(&amp;cpu.r), 0x0200)
+	testing.expect_value(t, cyc, 4)
+}</code></pre>
+<p><code>alphabet_loop</code> writes the letters A to Z into memory, using <code>CP</code> to know when to stop. At the end, <code>odin test .</code> should show 62 passing tests, and your CPU will handle 224 opcodes.</p>
+
+<h2>Read next</h2>
+<p><strong>Primary source:</strong> <a href="https://rgbds.gbdev.io/docs/gbz80.7">RGBDS: CPU instruction reference</a>. Read the entries for <code>CP A, n8</code> and <code>JP HL</code>.</p>
+
+<div class="callout ask"><strong>Stuck or curious?</strong> Ask me anything, or say "check it" after any step. Next time: 16-bit arithmetic, with <code>ADD HL</code> and the instructions that work on SP.</div>
+
+<nav class="course"><a href="0011-conditional-calls.html">← Lesson 11: conditional calls</a><a href="../reference/flags.html">Flags sheet</a><span>Lesson 13: 16-bit arithmetic →</span></nav>
+</main></body></html>

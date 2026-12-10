@@ -20,6 +20,7 @@
 <tr><td><code>01 ddd sss</code></td><td>LD r8, r8</td><td>4</td><td>8</td></tr>
 <tr><td><code>00 ddd 110</code></td><td>LD r8, n8</td><td>8</td><td>12</td></tr>
 <tr><td><code>10 ooo sss</code></td><td>Operation on A and r8</td><td>4</td><td>8</td></tr>
+<tr><td><code>11 ooo 110</code></td><td>Operation on A and n8</td><td>8</td><td>–</td></tr>
 <tr><td><code>00 ddd 100</code></td><td>INC r8</td><td>4</td><td>12</td></tr>
 <tr><td><code>00 ddd 101</code></td><td>DEC r8</td><td>4</td><td>12</td></tr>
 <tr><td><code>00 rr 0001</code></td><td>LD r16, n16</td><td>12</td><td>–</td></tr>
@@ -55,6 +56,7 @@
 <tr><td><code>00 011 000</code></td><td>JR e8</td><td>12</td><td>–</td></tr>
 <tr><td><code>00 1cc 000</code></td><td>JR cc, e8</td><td>12</td><td>8</td></tr>
 <tr><td><code>11 000 011</code></td><td>JP a16</td><td>16</td><td>–</td></tr>
+<tr><td><code>11 101 001</code></td><td>JP HL (<code>E9</code>): PC = HL, no memory read</td><td>4</td><td>–</td></tr>
 <tr><td><code>11 0cc 010</code></td><td>JP cc, a16</td><td>16</td><td>12</td></tr>
 <tr><td><code>11 0cc 100</code></td><td>CALL cc, a16</td><td>24</td><td>12</td></tr>
 <tr><td><code>11 0cc 000</code></td><td>RET cc</td><td>20</td><td>8</td></tr>

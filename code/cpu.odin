@@ -241,13 +241,39 @@ step :: proc(cpu: ^Cpu) -> int{
                             cpu.r.pc = u16(op_code & 0x38)
                             return 16
 
+        case 0xC6:          alu_add(cpu, fetch8(cpu))
+                            return 8
+        case 0xCE:          alu_adc(cpu, fetch8(cpu))
+                            return 8                    
+        case 0xD6:          alu_sub(cpu, fetch8(cpu))
+                            return 8
+        case 0xDE:          alu_sbc(cpu, fetch8(cpu))
+                            return 8
+        case 0xE6:          alu_and(cpu, fetch8(cpu))
+                            return 8
+        case 0xEE:          alu_xor(cpu, fetch8(cpu))
+                            return 8
+        case 0xF6:          alu_or(cpu, fetch8(cpu))
+                            return 8
+        case 0xFE:          alu_cp(cpu, fetch8(cpu))
+                            return 8
+        case 0xE9:          cpu.r.pc = get_hl(&cpu.r)
+                            return 4
+
         case:               fmt.panicf("unimplemented opcode %02X at %04X", op_code, pc)
     }
 }
 
-// 	            NZ	Z	NC	C	 If true	    If false
-// RET cc	    C0	C8	D0	D8	 20 cycles	    8 cycles
-// CALL cc, a16	C4	CC	D4	DC	 24 cycles	    12 cycles
+
+// Opcode	Proc
+// CE	alu_adc
+// D6	alu_sub
+// DE	alu_sbc
+// E6	alu_and
+// EE	alu_xor
+// F6	alu_or
+// FE	alu_cp
+
 get_r8 :: proc(cpu: ^Cpu, idx: u8) -> u8{
     switch idx{
         case 0: return cpu.r.b
