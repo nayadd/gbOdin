@@ -260,19 +260,19 @@ step :: proc(cpu: ^Cpu) -> int{
         case 0xE9:          cpu.r.pc = get_hl(&cpu.r)
                             return 4
 
+        case 0x09, 0x19,
+             0x29, 0x39:    alu_add16(cpu, get_r16(cpu, index16))
+                            return 8
+
+        case 0xF9:          cpu.r.sp =  get_hl(&cpu.r)  
+                            return 8
+
+        case 0x08:          bus_write16(cpu.bus, fetch16(cpu), cpu.r.sp)
+                            return 20
+
         case:               fmt.panicf("unimplemented opcode %02X at %04X", op_code, pc)
     }
 }
-
-
-// Opcode	Proc
-// CE	alu_adc
-// D6	alu_sub
-// DE	alu_sbc
-// E6	alu_and
-// EE	alu_xor
-// F6	alu_or
-// FE	alu_cp
 
 get_r8 :: proc(cpu: ^Cpu, idx: u8) -> u8{
     switch idx{
@@ -446,4 +446,15 @@ pop16 :: proc(cpu: ^Cpu) -> u16{
     val := bus_read16(cpu.bus, cpu.r.sp)
     cpu.r.sp += 0x2
     return val
+}
+
+alu_add16 :: proc(cpu: ^Cpu, v: u16){
+    hl_val := get_hl(&cpu.r)
+    sum32 := u32(v) + u32(hl_val)
+    sum := v + hl_val
+    nibble_sum := hl_val & 0xFFF + v & 0xFFF
+    cpu.r.f.c = true if sum32 > 0xFFFF else false
+    cpu.r.f.h = true if nibble_sum > 0xFFF else false
+    cpu.r.f.n = false
+    set_hl(&cpu.r, sum)
 }

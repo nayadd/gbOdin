@@ -1,0 +1,132 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lesson 13 · 16-bit addition</title>
+<link rel="stylesheet" href="../assets/style.css"><script src="../assets/quiz.js"></script><script src="../assets/add16-drill.js"></script></head><body><main>
+<div class="kicker">Lesson 13 · Milestone: Tetris</div>
+<h1>Bigger sums</h1>
+<p class="lede">The CPU's one real 16-bit addition, <code>ADD HL, r16</code>, and two small loads for SP. Six opcodes, about 20 minutes.</p>
+
+<h2>Why add 16 bits?</h2>
+<p>HL is the CPU's pointer. To step through a table, a game adds an offset to it:</p>
+<pre><code>hl = 0xC000      # the start of a table
+de = 0x0010      # each row is 16 bytes
+hl += de         # ADD HL, DE: now HL points at the next row</code></pre>
+
+<h2>The flags</h2>
+<p>You saw the half-carry rule before the lesson: H is the carry into the top hex digit. For 16 bits that's the carry out of the low <strong>three</strong> digits. C is the carry out of the whole number.</p>
+<table>
+<tr><th></th><th>8-bit <code>ADD A, B</code></th><th>16-bit <code>ADD HL, BC</code></th></tr>
+<tr><td>H</td><td>low digit goes past <code>F</code></td><td>low three digits go past <code>FFF</code></td></tr>
+<tr><td>C</td><td>sum goes past <code>FF</code></td><td>sum goes past <code>FFFF</code></td></tr>
+<tr><td>N</td><td>cleared</td><td>cleared</td></tr>
+<tr><td>Z</td><td>set if the result is 0</td><td><strong>unchanged</strong></td></tr>
+</table>
+<p><strong>The trap:</strong> Z is left alone, even when the result is <code>0000</code>. That's like INC and DEC, which left C alone.</p>
+<p>In Odin, your <code>alu_add</code> kept the low digit with <code>&amp; 0xF</code>. Keeping the low three digits works the same way, with a mask of three <code>F</code>s. As in <code>alu_add</code>, do the sums in a wider type, here <code>u32</code>, so the carry isn't lost.</p>
+
+<h2>Try it</h2>
+<p>Get three right in a row before you write the code.</p>
+<div class="task" data-add16-drill></div>
+
+<h2>The opcodes</h2>
+<table>
+<tr><th>Opcode</th><th>Instruction</th><th>In Ruby</th><th>Cycles</th></tr>
+<tr><td><code>09 19 29 39</code></td><td>ADD HL, r16</td><td><code>hl += bc</code> (or DE, HL, SP)</td><td>8</td></tr>
+<tr><td><code>F9</code></td><td>LD SP, HL</td><td><code>sp = hl</code></td><td>8</td></tr>
+<tr><td><code>08</code></td><td>LD [a16], SP</td><td><code>mem16[fetch16] = sp</code></td><td>20</td></tr>
+</table>
+<p><code>ADD HL, r16</code> uses the same r16 index as <code>INC r16</code> (BC, DE, HL, SP), so your <code>get_r16</code> and <code>index16</code> already fit.</p>
+<p><code>LD [a16], SP</code> is the only instruction that stores SP in memory. It writes 16 bits, low byte first, like your <code>bus_write16</code>. Neither load touches the flags.</p>
+<p class="sidenote">Flags and cycles are from the <a href="https://gbdev.io/gb-opcodes/optables/">opcode table</a>. Next lesson covers the two instructions that add a signed number to SP, which have their own odd flag rules.</p>
+
+<h2>Check yourself</h2>
+<div data-quiz="add16"></div>
+<script>
+window.QUIZZES={add16:[
+ {q:"HL = <code>FFFF</code>, DE = <code>0001</code>, and Z is off. Which flags does <code>ADD HL, DE</code> leave on?",options:["Z, H and C","H and C","Only C","Z and C"],answer:1,why:"Both carries happen, but Z is unchanged, even though HL is now 0000."},
+ {q:"Which mask keeps the low three hex digits of a 16-bit value?",options:["<code>0xFFF</code>","<code>0xF</code>","<code>0xFF</code>","<code>0x7FF</code>"],answer:0,why:"Each F keeps one hex digit."},
+ {q:"SP = <code>DFF0</code>. What does <code>LD [C100], SP</code> write at <code>C100</code>?",options:["<code>DF</code>","<code>C1</code>","<code>F0</code>","<code>00</code>"],answer:2,why:"Low byte first, so F0 at C100 and DF at C101."},
+ {q:"From Lesson 12: in <code>CP 90</code>, where does the 90 come from?",options:["The stack, with <code>pop16</code>","A register, with <code>get_r8</code>","The program, with <code>fetch16</code>","The program, with <code>fetch8</code>"],answer:3,why:"n8 is the one byte after the opcode."}
+]};
+</script>
+
+<h2>Your task</h2>
+<div class="task">
+<h3>Extend <code>cpu.odin</code></h3>
+<ol>
+<li>Save the test file below as <code>add16_test.odin</code>. It compiles straight away.</li>
+<li><code>alu_add16(cpu: ^Cpu, v: u16)</code>: add <code>v</code> to HL and set N, H and C. Leave Z alone.</li>
+<li>One case for <code>09 19 29 39</code>. Run <code>add_hl_r16</code>, then <code>multiply_by_adding</code>.</li>
+<li><code>F9</code> and <code>08</code>. Run <code>sp_loads</code>.</li>
+</ol>
+<p class="sidenote">Hint: in <code>add_hl_r16</code>, one case starts with Z on and expects it still on, and another makes HL zero and expects Z still off.</p>
+</div>
+<pre><code>package gb
+import "core:testing"
+
+// Runs one ADD HL, r16 with HL, the other pair and F already set.
+check_add16 :: proc(t: ^testing.T, op: u8, hl, v: u16, f_before: u8, want_hl: u16, want_f: u8) {
+	prog := [?]u8{op}
+	b := Bus{rom = prog[:]}
+	cpu := Cpu{bus = &amp;b}
+	set_bc(&amp;cpu.r, v)
+	set_de(&amp;cpu.r, v)
+	cpu.r.sp = v
+	set_hl(&amp;cpu.r, hl)
+	cpu.r.f = transmute(Flags)f_before
+	cyc := step(&amp;cpu)
+	f := transmute(u8)cpu.r.f
+	got := get_hl(&amp;cpu.r)
+	testing.expectf(t, got == want_hl, "opcode %02X, HL=%04X: expected HL=%04X, got %04X", op, hl, want_hl, got)
+	testing.expectf(t, f == want_f, "opcode %02X, HL=%04X: expected ZNHC=%04b, got %04b", op, hl, want_f &gt;&gt; 4, f &gt;&gt; 4)
+	testing.expectf(t, cyc == 8, "opcode %02X: expected 8 cycles, got %d", op, cyc)
+}
+
+@(test)
+add_hl_r16 :: proc(t: ^testing.T) {
+	check_add16(t, 0x09, 0x1234, 0x1111, 0x70, 0x2345, 0x00) // clears N H C
+	check_add16(t, 0x09, 0x0F00, 0x0100, 0x80, 0x1000, 0xA0) // H, and Z stays on
+	check_add16(t, 0x19, 0x8000, 0x8000, 0x00, 0x0000, 0x10) // C, and Z stays off
+	check_add16(t, 0x29, 0x8888, 0x0000, 0x40, 0x1110, 0x30) // HL + HL: H C
+	check_add16(t, 0x39, 0x0FFF, 0x0001, 0x00, 0x1000, 0x20) // SP: H
+}
+
+@(test)
+multiply_by_adding :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x21, 0x00, 0x00, // 0000: LD HL, 0000
+		0x11, 0x23, 0x01, // 0003: LD DE, 0123
+		0x06, 0x0A,       // 0006: LD B, 10
+		0x19,             // 0008: loop: ADD HL, DE
+		0x05,             // 0009:       DEC B
+		0x20, 0xFC,       // 000A:       JR NZ, loop
+		0x76,             // 000C: HALT
+	}
+	b: Bus
+	cpu, _ := run(&amp;b, prog[:], 3 + 10*3 + 1)
+	testing.expect(t, cpu.halted)
+	testing.expect_value(t, get_hl(&amp;cpu.r), 0x0123 * 10)
+}
+
+@(test)
+sp_loads :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x21, 0xF0, 0xDF, // LD HL, DFF0
+		0xF9,             // LD SP, HL
+		0x08, 0x00, 0xC1, // LD [C100], SP
+	}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 3)
+	testing.expect_value(t, cpu.r.sp, 0xDFF0)
+	testing.expect_value(t, bus_read(&amp;b, 0xC100), 0xF0)
+	testing.expect_value(t, bus_read(&amp;b, 0xC101), 0xDF)
+	testing.expect_value(t, cpu.r.pc, 7)
+	testing.expect_value(t, cyc, 12 + 8 + 20)
+}</code></pre>
+<p>At the end, <code>odin test .</code> should show 65 passing tests, and your CPU will handle 230 opcodes.</p>
+
+<h2>Read next</h2>
+<p><strong>Primary source:</strong> <a href="https://rgbds.gbdev.io/docs/gbz80.7">RGBDS: CPU instruction reference</a>. Read the entry for <code>ADD HL, r16</code>. It describes H as an overflow from bit 11: check that this is the same as "the low three hex digits".</p>
+
+<div class="callout ask"><strong>Stuck or curious?</strong> Ask me anything, or say "check it" after any step. Next time: adding a signed number to SP, with flag rules that surprise everyone.</div>
+
+<nav class="course"><a href="0012-alu-with-numbers.html">← Lesson 12: ALU with numbers</a><a href="../reference/flags.html">Flags sheet</a><span>Lesson 14: SP plus an offset →</span></nav>
+</main></body></html>

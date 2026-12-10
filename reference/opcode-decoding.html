@@ -28,6 +28,9 @@
 <tr><td><code>00 rr 1010</code></td><td>LD A, [r16mem]</td><td>8</td><td>–</td></tr>
 <tr><td><code>00 rr 0011</code></td><td>INC r16</td><td>8</td><td>–</td></tr>
 <tr><td><code>00 rr 1011</code></td><td>DEC r16</td><td>8</td><td>–</td></tr>
+<tr><td><code>00 rr 1001</code></td><td>ADD HL, r16</td><td>8</td><td>–</td></tr>
+<tr><td><code>11 111 001</code></td><td>LD SP, HL (<code>F9</code>)</td><td>8</td><td>–</td></tr>
+<tr><td><code>00 001 000</code></td><td>LD [a16], SP (<code>08</code>)</td><td>20</td><td>–</td></tr>
 <tr><td><code>01 110 110</code></td><td>HALT (<code>76</code>), the exception</td><td>4</td><td>–</td></tr>
 </table>
 <h2>Loads with their own address</h2>
