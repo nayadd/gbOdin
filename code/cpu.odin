@@ -270,9 +270,32 @@ step :: proc(cpu: ^Cpu) -> int{
         case 0x08:          bus_write16(cpu.bus, fetch16(cpu), cpu.r.sp)
                             return 20
 
+        case 0xE8:          cpu.r.sp = sp_plus_e8(cpu)
+                            return 16
+        case 0xF8:          set_hl(&cpu.r, sp_plus_e8(cpu))
+                            return 12
+                            
+        case 0x2F:          cpu.r.a = ~cpu.r.a
+                            cpu.r.f.n = true
+                            cpu.r.f.h = true
+                            return 4
+        case 0x37:          cpu.r.f.n = false
+                            cpu.r.f.h = false
+                            cpu.r.f.c = true
+                            return 4
+        case 0x3F:          cpu.r.f.n = false
+                            cpu.r.f.h = false
+                            cpu.r.f.c = !cpu.r.f.c
+                            return 4
+
         case:               fmt.panicf("unimplemented opcode %02X at %04X", op_code, pc)
     }
 }
+
+// Opcode	Does	Flags
+// 2F CPL	a = ~a	N = 1, H = 1
+// 37 SCF		    N = 0, H = 0, C = 1
+// 3F CCF		    N = 0, H = 0, C = !c
 
 get_r8 :: proc(cpu: ^Cpu, idx: u8) -> u8{
     switch idx{
@@ -457,4 +480,15 @@ alu_add16 :: proc(cpu: ^Cpu, v: u16){
     cpu.r.f.h = true if nibble_sum > 0xFFF else false
     cpu.r.f.n = false
     set_hl(&cpu.r, sum)
+}
+
+sp_plus_e8 :: proc(cpu: ^Cpu) -> u16{
+    e:=fetch8(cpu)
+    offset := u16(i8(e))
+    sp_lo:=u8(cpu.r.sp)
+    cpu.r.f.c = true if u16(sp_lo) + u16(e) > 0xFF else false
+    cpu.r.f.h = true if ((sp_lo & 0xF) + (e & 0xF)) > 0xF else false
+    cpu.r.f.n = false
+    cpu.r.f.z = false
+    return cpu.r.sp + offset    
 }

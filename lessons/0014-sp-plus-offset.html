@@ -1,0 +1,162 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lesson 14 · SP plus an offset</title>
+<link rel="stylesheet" href="../assets/style.css"><script src="../assets/quiz.js"></script><script src="../assets/sp-drill.js"></script></head><body><main>
+<div class="kicker">Lesson 14 · Milestone: Tetris</div>
+<h1>Room on the stack</h1>
+<p class="lede">Two instructions that add a signed byte to SP, with flags that surprise everyone, and three tiny ones that only change flags. Five opcodes, about 20 minutes.</p>
+
+<h2>Why add to SP?</h2>
+<p>A function that needs some scratch memory takes it from the stack, then gives it back:</p>
+<pre><code>sp += -4         # ADD SP, -4:      make room for 4 bytes
+hl = sp + 2      # LD HL, SP+2:     point HL into that room
+mem[hl] = 0x42   # use it
+sp += 4          # ADD SP, 4:       give it back</code></pre>
+<p>The offset is a signed byte, <strong>e8</strong>, like in <code>JR</code>. You already know how to add it:</p>
+<pre><code>u16(i8(fetch8(cpu)))    // FE becomes FFFE, which is −2</code></pre>
+
+<h2>The flags: the surprise</h2>
+<p>You might expect H and C to work like <code>ADD HL</code>, at bits 11 and 15. They don't. They come from a plain <strong>8-bit</strong> addition: the low byte of SP plus the offset byte, both treated as <strong>unsigned</strong>.</p>
+<table>
+<tr><th>Flag</th><th><code>ADD SP, e8</code> and <code>LD HL, SP+e8</code></th></tr>
+<tr><td>H</td><td>low digit of SP + low digit of e8 goes past <code>F</code></td></tr>
+<tr><td>C</td><td>low byte of SP + e8 goes past <code>FF</code></td></tr>
+<tr><td>N</td><td>cleared</td></tr>
+<tr><td>Z</td><td><strong>cleared</strong>, always</td></tr>
+</table>
+<p>That's why the hardware does it: the CPU adds the low byte first, with the same 8-bit adder it uses for <code>ADD A</code>, and the flags come from that step.</p>
+<p><strong>The trap:</strong> adding a negative number usually sets both flags. Say SP = <code>DFFE</code> and the offset is <code>FE</code> (−2):</p>
+<pre><code>low digits:  E  + E  = 1C    → H on
+low bytes:   FE + FE = 1FC   → C on
+SP:          DFFE − 2 = DFFC</code></pre>
+<p>So you need two versions of the offset: the widened <code>u16</code> for the sum, and the plain byte for the flags.</p>
+
+<h2>Try it</h2>
+<p>Get three right in a row. Ignore the sign when you work out the flags.</p>
+<div class="task" data-sp-drill></div>
+
+<h2>The opcodes</h2>
+<table>
+<tr><th>Opcode</th><th>Instruction</th><th>In Ruby</th><th>Cycles</th></tr>
+<tr><td><code>E8</code></td><td>ADD SP, e8</td><td><code>sp = sp + e8</code></td><td>16</td></tr>
+<tr><td><code>F8</code></td><td>LD HL, SP+e8</td><td><code>hl = sp + e8</code> (SP unchanged)</td><td>12</td></tr>
+</table>
+<p>Both set the flags in the same way, so one helper that returns the sum and sets the flags will serve both.</p>
+
+<h2>Three flag instructions</h2>
+<p>These take one byte and 4 cycles each:</p>
+<table>
+<tr><th>Opcode</th><th>Instruction</th><th>What it does</th><th>Flags</th></tr>
+<tr><td><code>2F</code></td><td>CPL</td><td><code>a = ~a</code>: flips every bit of A</td><td>N and H set, Z and C unchanged</td></tr>
+<tr><td><code>37</code></td><td>SCF</td><td>sets the carry flag</td><td>N and H cleared, Z unchanged</td></tr>
+<tr><td><code>3F</code></td><td>CCF</td><td>flips the carry flag</td><td>N and H cleared, Z unchanged</td></tr>
+</table>
+<p>In Odin, flipping every bit of a <code>u8</code> is <code>~a</code>, and flipping a <code>bool</code> is <code>!c</code>.</p>
+<p class="sidenote">Flags and cycles are from the <a href="https://gbdev.io/gb-opcodes/optables/">opcode table</a> and agree with the RGBDS manual.</p>
+
+<h2>Check yourself</h2>
+<div data-quiz="sp"></div>
+<script>
+window.QUIZZES={sp:[
+ {q:"SP = <code>0100</code>. Which flags does <code>ADD SP, FF</code> (−1) set?",options:["H only","None","Both H and C","C only"],answer:1,why:"Low bytes: 00 + FF = FF. No carry out of either the digit or the byte."},
+ {q:"SP = <code>D000</code>. After <code>LD HL, SP+10</code>, what is in SP?",options:["<code>D010</code>","<code>D00A</code>","<code>D000</code>","<code>C000</code>"],answer:2,why:"Only HL changes. SP is just read."},
+ {q:"A = <code>0F</code>. What is in A after <code>CPL</code>?",options:["<code>F0</code>","<code>00</code>","<code>FF</code>","<code>10</code>"],answer:0,why:"Every bit flips: 0000 1111 becomes 1111 0000."},
+ {q:"From Lesson 13: in which type should you add two <code>u16</code> values to see the carry?",options:["<code>u8</code>","<code>i16</code>","<code>u16</code>","<code>u32</code>"],answer:3,why:"A u16 can't hold anything past FFFF, so the carry is lost."}
+]};
+</script>
+
+<h2>Your task</h2>
+<div class="task">
+<h3>Extend <code>cpu.odin</code></h3>
+<ol>
+<li><strong>First</strong>, save the test file below as <code>code/sp_test.odin</code>, next to <code>cpu.odin</code>. It compiles straight away.</li>
+<li><code>sp_plus_e8(cpu: ^Cpu) -&gt; u16</code>: fetch the offset, set the four flags, and return SP plus the offset. Don't change SP inside it.</li>
+<li><code>E8</code> and <code>F8</code>. Run <code>sp_offsets</code>, then <code>stack_frame</code>.</li>
+<li><code>2F</code>, <code>37</code> and <code>3F</code>. Run <code>flag_ops</code>.</li>
+</ol>
+<p class="sidenote">Hint: fetch the byte once into a variable. Then <code>u16(i8(e))</code> gives you the offset for the sum, and <code>e</code> itself is the byte for the flags.</p>
+</div>
+<pre><code>package gb
+import "core:testing"
+
+// Runs one E8 or F8 with SP and F already set.
+check_sp :: proc(t: ^testing.T, op: u8, sp: u16, e: u8, want: u16, want_f: u8) {
+	prog := [?]u8{op, e}
+	b := Bus{rom = prog[:]}
+	cpu := Cpu{bus = &amp;b}
+	cpu.r.sp = sp
+	set_hl(&amp;cpu.r, 0x1234)
+	cpu.r.f = transmute(Flags)u8(0xF0)
+	cyc := step(&amp;cpu)
+	f := transmute(u8)cpu.r.f
+	got, want_sp, want_hl, want_cyc := cpu.r.sp, want, u16(0x1234), 16
+	if op == 0xF8 {
+		got, want_sp, want_hl, want_cyc = get_hl(&amp;cpu.r), sp, want, 12
+	}
+	testing.expectf(t, got == want, "%02X %02X, SP=%04X: expected %04X, got %04X", op, e, sp, want, got)
+	testing.expectf(t, cpu.r.sp == want_sp, "%02X %02X: expected SP=%04X, got %04X", op, e, want_sp, cpu.r.sp)
+	testing.expectf(t, get_hl(&amp;cpu.r) == want_hl, "%02X %02X: expected HL=%04X, got %04X", op, e, want_hl, get_hl(&amp;cpu.r))
+	testing.expectf(t, f == want_f, "%02X %02X, SP=%04X: expected ZNHC=%04b, got %04b", op, e, sp, want_f &gt;&gt; 4, f &gt;&gt; 4)
+	testing.expectf(t, cyc == want_cyc, "%02X: expected %d cycles, got %d", op, want_cyc, cyc)
+	testing.expectf(t, cpu.r.pc == 2, "%02X: expected PC=0002, got %04X", op, cpu.r.pc)
+}
+
+@(test)
+sp_offsets :: proc(t: ^testing.T) {
+	for op in ([2]u8{0xE8, 0xF8}) {
+		check_sp(t, op, 0xDFF0, 0x05, 0xDFF5, 0x00) // no flags, and Z is cleared
+		check_sp(t, op, 0xDFF8, 0x08, 0xE000, 0x30) // H C
+		check_sp(t, op, 0x0005, 0x0B, 0x0010, 0x20) // H
+		check_sp(t, op, 0xDFFE, 0xFE, 0xDFFC, 0x30) // −2: H C
+		check_sp(t, op, 0x000F, 0xFF, 0x000E, 0x30) // −1: H C
+		check_sp(t, op, 0x0100, 0xFF, 0x00FF, 0x00) // −1: no flags
+	}
+}
+
+@(test)
+stack_frame :: proc(t: ^testing.T) {
+	prog := [?]u8{
+		0x31, 0x00, 0xE0, // LD SP, E000
+		0xE8, 0xFC,       // ADD SP, −4
+		0xF8, 0x02,       // LD HL, SP+2
+		0x36, 0x42,       // LD [HL], 42
+		0xE8, 0x04,       // ADD SP, 4
+	}
+	b: Bus
+	cpu, cyc := run(&amp;b, prog[:], 5)
+	testing.expect_value(t, get_hl(&amp;cpu.r), 0xDFFE)
+	testing.expect_value(t, bus_read(&amp;b, 0xDFFE), 0x42)
+	testing.expect_value(t, cpu.r.sp, 0xE000)
+	testing.expect_value(t, cyc, 12 + 16 + 12 + 12 + 16)
+}
+
+// Runs one opcode with A and F already set.
+check_flag_op :: proc(t: ^testing.T, op, a, f, want_a, want_f: u8) {
+	prog := [?]u8{op}
+	b := Bus{rom = prog[:]}
+	cpu := Cpu{bus = &amp;b}
+	cpu.r.a = a
+	cpu.r.f = transmute(Flags)f
+	cyc := step(&amp;cpu)
+	got_f := transmute(u8)cpu.r.f
+	testing.expectf(t, cpu.r.a == want_a, "%02X, A=%02X: expected A=%02X, got %02X", op, a, want_a, cpu.r.a)
+	testing.expectf(t, got_f == want_f, "%02X, ZNHC=%04b: expected ZNHC=%04b, got %04b", op, f &gt;&gt; 4, want_f &gt;&gt; 4, got_f &gt;&gt; 4)
+	testing.expectf(t, cyc == 4, "%02X: expected 4 cycles, got %d", op, cyc)
+}
+
+@(test)
+flag_ops :: proc(t: ^testing.T) {
+	check_flag_op(t, 0x2F, 0x35, 0x00, 0xCA, 0x60) // CPL: N H
+	check_flag_op(t, 0x2F, 0x0F, 0x90, 0xF0, 0xF0) // CPL keeps Z and C
+	check_flag_op(t, 0x37, 0x35, 0x60, 0x35, 0x10) // SCF: C, clears N H
+	check_flag_op(t, 0x37, 0x35, 0x80, 0x35, 0x90) // SCF keeps Z
+	check_flag_op(t, 0x3F, 0x35, 0x70, 0x35, 0x00) // CCF: C on → off
+	check_flag_op(t, 0x3F, 0x35, 0x80, 0x35, 0x90) // CCF: C off → on, keeps Z
+}</code></pre>
+<p>At the end, <code>odin test .</code> should show 68 passing tests, and your CPU will handle 235 opcodes.</p>
+
+<h2>Read next</h2>
+<p><strong>Primary source:</strong> <a href="https://rgbds.gbdev.io/docs/gbz80.7">RGBDS: CPU instruction reference</a>. Read the entries for <code>ADD SP, e8</code> and <code>LD HL, SP+e8</code>. They say "overflow from bit 3" and "bit 7": check that this matches the low digit and the low byte.</p>
+
+<div class="callout ask"><strong>Stuck or curious?</strong> Ask me anything, or say "check it" after any step. Next time: rotating the bits of A, the first step towards the <code>CB</code> opcodes.</div>
+
+<nav class="course"><a href="0013-sixteen-bit-add.html">← Lesson 13: 16-bit addition</a><a href="../reference/flags.html">Flags sheet</a><span>Lesson 15: rotating A →</span></nav>
+</main></body></html>
